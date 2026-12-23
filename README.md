@@ -40,7 +40,12 @@ Not tested yet: range, long running, and many tags at once on a real radio (60 s
 ## Parts
 
 - ESP32-S3 board with 16 MB flash and 8 MB PSRAM (N16R8) and its own USB port.
-- CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board.
+  Used here: [this board on AliExpress](https://www.aliexpress.us/item/3256807133391305.html), N16R8 version.
+- CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board,
+  [this one on eBay](https://www.ebay.com/itm/144715454017).
+
+The case was measured for these two. The links are not sponsored, and listings can change, so check the version before
+buying.
 
 | CC1101 module | ESP32-S3 |
 |---|---|
