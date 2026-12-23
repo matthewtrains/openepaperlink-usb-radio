@@ -165,7 +165,7 @@ function header() {
 	const o = $("#online");
 	const online = connected && sys.apstate === 1;
 	o.textContent = !connected ? "Server not reachable" : sys.apstate === undefined ? "Connecting" : online ? "Radio online" : "Radio offline";
-	o.className = online || (connected && sys.apstate === undefined) ? "" : "bad";
+	o.className = "pill " + (online ? "good" : connected && sys.apstate === undefined ? "" : "fault");
 	const page = location.hash.slice(1).split("/")[0] || "home";
 	for (const a of document.querySelectorAll("nav a")) {
 		const here = a.hash === "#" + (page === "tag" ? "tags" : page);
@@ -224,14 +224,14 @@ function home() {
 			return [h("p", {}, h("span", {}, r), h("b", {}, n)), h("div", { class: "meter" }, h("i", { style: `width:${Math.round(n / all.length * 100)}%` }))];
 		}));
 		const used = pick => [...new Set(all.map(pick))];
-		const more = issues.length - 8;
+		const more = issues.length - 5;
 		return [
 			h("section", { class: "split" },
 				h("div", {}, h("h1", { class: "headline" }, `${ok} of ${plural(all.length, "tag")} ${ok === 1 ? "is" : "are"} up to date`),
 					h("p", { class: "big soft", style: "margin-top:14px" }, [wait && `${plural(wait, "tag has", "tags have")} an update waiting.`,
 						lost && `${plural(lost, "tag has", "tags have")} gone quiet.`].filter(Boolean).join(" "))),
 				h("div", {}, h("h2", {}, "Needs a look"), h("div", { class: "list" },
-					issues.slice(0, 8).map(([what, detail, action, go], i) => h("div", {}, h("div", {}, h("b", {}, what), h("small", {}, detail)),
+					issues.slice(0, 5).map(([what, detail, action, go], i) => h("div", {}, h("div", {}, h("b", {}, what), h("small", {}, detail)),
 						h("button", { type: "button", onclick: go, "data-key": "issue" + i, "aria-label": action + ": " + what }, action))),
 					more > 0 && h("div", {}, h("span", {}, `And ${more} more`), h("button", { type: "button", onclick: () => showTags("look") }, "Show all")),
 					!issues.length && h("p", {}, "Nothing right now.")))),
@@ -513,7 +513,7 @@ function radio() {
 		const heard = [...tags.values()].filter(t => !unseen(t) && !quiet(t)).sort((a, b) => b.RSSI - a.RSSI);
 		const online = sys.apstate === 1;
 		return h("section", { class: "split" },
-			h("div", {}, h("h2", {}, "USB radio"), facts([["Status", h("span", { class: online ? "" : "bad" }, online ? "Online" : sys.apstate === 7 ? "Switched off for testing" : "Offline")],
+			h("div", {}, h("h2", {}, "USB radio"), facts([["Status", h("span", { class: "pill " + (online ? "good" : "fault") }, online ? "Online" : sys.apstate === 7 ? "Switched off for testing" : "Offline")],
 				["Channel", channelText()], ["Connection", "USB cable"], ["Tags heard in the last hour", `${heard.length} of ${tags.size}`],
 				["Reconnected", info.radio_reconnects === undefined ? "" : plural(info.radio_reconnects, "time")],
 				["Messages received", info.radio_rx ?? ""], ["Messages sent", info.radio_tx ?? ""]]),

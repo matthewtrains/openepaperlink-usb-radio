@@ -29,8 +29,15 @@ nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
 nav a { display: flex; align-items: center; min-height: 44px; padding: 0 13px; border-radius: 6px; font-weight: 600; text-decoration: none; }
 nav a:hover { text-decoration: underline; }
 nav a[aria-current] { background: #fff; color: #171918; }
-#online { margin-right: 8px; font-size: 14px; color: #dcdedb; }
-#online.bad { color: #ff9a93; }
+#online { margin-right: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 9px; padding: 5px 14px 5px 11px; border-radius: 99px; background: #4b504c; color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.pill::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #c3c7c2; }
+.pill.good { background: #17693a; box-shadow: inset 0 0 0 1px #35a363; }
+.pill.good::before { background: #6df29b; box-shadow: 0 0 8px #6df29b; animation: pulse 2.4s ease-out infinite; }
+.pill.fault { background: #a8120c; box-shadow: inset 0 0 0 1px #e8615a; }
+.pill.fault::before { content: "!"; width: 16px; height: 16px; background: #fff; color: #a8120c; font-size: 13px; font-weight: 800; line-height: 16px; text-align: center; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgb(109 242 155 / 0.7); } 70%, to { box-shadow: 0 0 0 9px rgb(109 242 155 / 0); } }
+@media (prefers-reduced-motion: reduce) { .pill.good::before { animation: none; } }
 header button { background: transparent; border-color: #8b908b; }
 header button:hover { border-color: #fff; }
 

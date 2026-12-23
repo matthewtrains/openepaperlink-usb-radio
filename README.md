@@ -108,10 +108,12 @@ partly estimated from photos. No part needs supports.
 
 - `2-base-no-feet`: has to be stuck down with foam tape, since it tips over easily with the mast on.
   `2-base` has feet, but can tip over too.
+  Both have a slot in the bottom for the S3's lights. Tape over it or a surface under it hides them.
 - `3-lid`: two colors, the second only in the first three layers.
 - `4-mast`: holds an 82 mm wire antenna straight. Print it with a brim, and in plastic without metal or carbon.
+- `5-light-diffuser`: optional, in clear or white PETG. Drop it into the bottom slot from inside, before the S3 goes in.
 
-`case/source/` has the CAD source. The finished case has not been printed and tried yet.
+`case/source/` has the CAD source. The case has been printed and used, but not yet with the light slot or diffuser.
 
 ## Building the firmware
 

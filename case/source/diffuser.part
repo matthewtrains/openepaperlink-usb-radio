@@ -1,0 +1,25 @@
+partdown 2
+part "Light diffuser" {
+  use b = part("base.part")
+  material "PETG"
+  color "#f1efe6"
+  made by print(walls: 2, infill: 100)
+  or made by print(process: "SLS", walls: 2), material "PA12"
+  // Optional. Drops into the light slot from inside; the S3 above it keeps it from coming out
+  param gap: length = 0.2 in 0.1..0.4 "Gap to the slot, each side"
+  param skin: length = 0.8 in 0.4..1.6 "Thickness the light shines through"
+  param rise: length = 2.7 in 1..3 "Rim height above the floor"
+  let f = b.floor_z
+
+  // Rim that rests on the floor and carries the light down
+  sketch rim_plan on xy(f) { rim = rect(b.light_w + 2.6, b.light_l + 2.4, center: [b.light_x, b.light_y], corner: 2) }
+  rim = extrude(rim_plan, rise)
+  // Plug that fills the slot, stopping just short of the outside
+  sketch plug_plan on xy(f + 0.1) { plug = rect(b.light_w - 2 * gap, b.light_l - 2 * gap, center: [b.light_x, b.light_y], corner: b.light_w / 2 - gap - 0.05) }
+  plug = extrude(plug_plan, f - 0.1, down: true)
+  // Hollow, so only a thin skin dims the light
+  sketch well_plan on xy(f + rise) { well = rect(b.light_w - 2, b.light_l - 2, center: [b.light_x, b.light_y], corner: 1.1) }
+  well = cut(well_plan, depth: f + rise - 0.2 - skin)
+  frame print_bed = place(rim.top, at: [b.light_x, b.light_y])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

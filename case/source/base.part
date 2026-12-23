@@ -18,6 +18,8 @@ part "Case base" {
   param wire: length = 82 in 60..100 "Antenna wire length"
   param port_gap: length = 11.8 in 10..16 "USB ports, center to center"
   param port_up: length = 1 in 0..2 "Extra room above the USB ports"
+  param light_w: length = 4.4 in 3..7 "Light slot width"
+  param light_l: length = 15 in 8..18 "Light slot length"
   param wall: length = 2.4 in 1.6..4 "Wall"
 
   let floor_z = 2.4
@@ -32,6 +34,8 @@ part "Case base" {
   let r0 = s3_end + bay
   let r1 = r0 + radio_len
   let mast_x = r1 + 9.15
+  let light_x = x0 + 19.7
+  let light_y = 1.2
   let rail_z = floor_z + 4.1
   let face_z = rail_z + tails
   let port_z = face_z - 1.6
@@ -65,6 +69,10 @@ part "Case base" {
     both_sides = one + mirror(one, across: x)
   }
   s3_posts = extrude(s3_posts_shape, face_z + pcb + 2 - rail_z + 0.2)
+
+  // Window in the floor under the S3's lights: the big RGB one and the row of three small ones
+  sketch light_window_shape on xy(floor_z + 0.1) { window = rect(light_w, light_l, center: [light_x, light_y], corner: light_w / 2 - 0.05) }
+  light_window = cut(light_window_shape, depth: floor_z + 0.2)
 
   // Side blocks that hold the upside-down radio board by its edges and corners
   let radio_in = radio_w / 2 - 1.2

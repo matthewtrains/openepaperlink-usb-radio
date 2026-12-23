@@ -15,6 +15,11 @@ part "ESP32-S3 board" {
   module = extrude(module_plan, 3.2, down: true)
   sketch usb_plan on xy(b.face_z + 0.1) { usb = rect(7.4, 9, center: [x1 + 2.5, b.port_gap / 2], corner: 0.5) + rect(7.4, 9, center: [x1 + 2.5, -b.port_gap / 2], corner: 0.5) }
   usb = extrude(usb_plan, 3.3, down: true)
+  // Its lights, placed from the seller's photo: the RGB one and three small ones
+  sketch rgb_plan on xy(b.face_z + 0.1) { rgb = rect(5, 5, center: [cx - 10.2, -5.1]) }
+  rgb = extrude(rgb_plan, 1.7, down: true)
+  sketch lights_plan on xy(b.face_z + 0.1) { lights = repeat(rect(3, 1.6), at: [[cx - 8.4, 3.1], [cx - 8.4, 5.8], [cx - 8.4, 8.4]]) }
+  lights = extrude(lights_plan, 0.9, down: true)
   sketch strip_plan on xy(b.face_z + b.pcb - 0.1) { strips = rect(55.9, 2.5, center: [cx, 12.7]) + rect(55.9, 2.5, center: [cx, -12.7]) }
   strips = extrude(strip_plan, b.pins_h + 0.1)
   sketch pin_plan on xy(b.rail_z) {
@@ -23,6 +28,8 @@ part "ESP32-S3 board" {
   }
   pins = extrude(pin_plan, b.tails + b.pcb + b.pins_h + 6)
   color module "#b9bec4"
+  color rgb "#f4efdc"
+  color lights "#ffffff"
   color usb "#c9cdd2"
   color strips "#d8b23c"
   frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
