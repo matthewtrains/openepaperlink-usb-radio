@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install the OpenEPaperLink USB radio</title>
+<meta name="description" content="Install the OpenEPaperLink USB radio firmware on an ESP32-S3 from your browser.">
+<script type="module" src="flasher/install-button.js"></script>
+<style>
+:root { color-scheme: light dark; --bg:#f6f5f1; --card:#fff; --text:#22282f; --soft:#59636e; --line:#d9d7cf; --accent:#b04f22; }
+@media (prefers-color-scheme: dark) { :root { --bg:#171b20; --card:#20262d; --text:#e8e6e0; --soft:#a5aeb8; --line:#363e47; --accent:#f08a55; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:17px/1.55 system-ui, sans-serif; }
+main { max-width:680px; margin:0 auto; padding:40px 20px 60px; }
+h1 { font-size:30px; line-height:1.2; margin:0 0 10px; }
+h2 { font-size:20px; margin:36px 0 8px; }
+p, ol, ul { margin:0 0 12px; } ol, ul { padding-left:24px; } li { margin-bottom:6px; }
+a { color:var(--accent); }
+.install { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px; margin:26px 0; }
+.install ol { margin-bottom:18px; }
+button { font:600 17px system-ui, sans-serif; color:#fff; background:#b04f22; border:0; border-radius:8px; padding:12px 26px; cursor:pointer; }
+button:hover { background:#96421b; } button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.soft { color:var(--soft); font-size:15px; } .soft:last-child { margin-bottom:0; }
+table { border-collapse:collapse; } th, td { text-align:left; padding:5px 28px 5px 0; border-bottom:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+<h1>Install the OpenEPaperLink USB radio</h1>
+<p>This puts the radio firmware on an ESP32-S3, so a computer or container can update Chroma29 e-paper tags over
+USB. You need an ESP32-S3 board and a CC1101 module.</p>
+
+<div class="install">
+<ol>
+<li>Plug the ESP32-S3 into this computer. If it has two ports, use the one marked <strong>USB</strong>.</li>
+<li>Click Install and choose the board. It is often listed as "USB JTAG/serial debug unit".</li>
+<li>When it is done, unplug the board and plug it back in.</li>
+</ol>
+<esp-web-install-button manifest="manifest.json">
+<button slot="activate">Install</button>
+<p slot="unsupported"><strong>This browser cannot install firmware.</strong> Open this page in Chrome or Edge on a computer.</p>
+<p slot="not-allowed"><strong>Installing only works over HTTPS.</strong> Open this page with an https:// address.</p>
+</esp-web-install-button>
+<p class="soft" style="margin-top:16px"><strong>This replaces what is on the board.</strong> If you want to keep it, make a
+<a href="https://github.com/matthewtrains/openepaperlink-usb-radio#1-flash-the-s3">backup</a> first.</p>
+</div>
+
+<h2>If the board is not found</h2>
+<p>Hold <strong>BOOT</strong>, press and release <strong>RESET</strong>, let go of BOOT, then click Install again. Also try another
+cable, because some only charge.</p>
+
+<h2>Wiring</h2>
+<p>Unplug the board before wiring, and connect the antenna before you power it again. VCC goes to <strong>3V3, never
+5V</strong>: 5V destroys the module.</p>
+<table>
+<tr><th>CC1101</th><th>ESP32-S3</th></tr>
+<tr><td>VCC</td><td>3V3</td></tr><tr><td>GND</td><td>GND</td></tr>
+<tr><td>SCK</td><td>GPIO 12</td></tr><tr><td>MOSI</td><td>GPIO 11</td></tr><tr><td>MISO</td><td>GPIO 13</td></tr>
+<tr><td>CSN</td><td>GPIO 10</td></tr><tr><td>GDO0</td><td>GPIO 5</td></tr><tr><td>GDO2</td><td>GPIO 6</td></tr>
+</table>
+
+<h2>Next</h2>
+<p>The board does nothing by itself. Follow the
+<a href="https://github.com/matthewtrains/openepaperlink-usb-radio#2-test-it">instructions on GitHub</a> to test the wiring
+and install the server.</p>
+<p class="soft">Based on <a href="https://github.com/OpenEPaperLink/OpenEPaperLink">OpenEPaperLink</a>, but not an official part of it.
+Licensed CC BY-NC-SA 4.0. Installer: <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a>, Apache 2.0.</p>
+</main>
+</body>
+</html>

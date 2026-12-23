@@ -50,7 +50,10 @@ Connect the antenna before powering the module. GPIO 35-37 are used by the N16R8
 
 ## 1. Flash the S3
 
-This replaces what is on the board. The files in `firmware-bin/` are complete images for address 0:
+**In the browser:** open the [install page](https://matthewtrains.github.io/openepaperlink-usb-radio/) in Chrome or
+Edge, plug in the S3 and click Install. This replaces what is on the board.
+
+**With esptool:** the files in `firmware-bin/` are complete images for address 0:
 
 ```
 esptool --chip esp32s3 --port PORT write_flash 0x0 firmware-bin/oepl_usb_radio_usb.bin
@@ -122,3 +125,6 @@ Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (com
 `firmware/` comes from its ESP32-C6 firmware, and `host/www/` is its web page. Both were changed. Everything here is
 under the same license, [CC BY-NC-SA 4.0](LICENSE-OpenEPaperLink.txt): share it with credit, under the same
 license, and **not for commercial use**.
+
+The install page uses [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2, unchanged in `flasher/`, under its own
+[Apache 2.0 license](flasher/LICENSE).

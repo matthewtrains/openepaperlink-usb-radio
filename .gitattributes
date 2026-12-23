@@ -5,3 +5,4 @@
 *.stl binary
 *.png binary
 *.ico binary
+flasher/** -text
