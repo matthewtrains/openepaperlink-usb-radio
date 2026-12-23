@@ -44,7 +44,7 @@ Not tested yet: range, long running, and many tags at once on a real radio (60 s
 - CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board,
   [this one on eBay](https://www.ebay.com/itm/144715454017).
 
-The case was measured for these two. The links are not sponsored, and listings can change, so check the version before
+The case was designed around these two. The links are not sponsored, and listings can change, so check the version before
 buying.
 
 | CC1101 module | ESP32-S3 |
