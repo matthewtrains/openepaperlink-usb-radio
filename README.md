@@ -121,10 +121,19 @@ firmware in Espressif's emulator).
 
 ## License and credits
 
-Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (commit fa91c50): the radio code in
-`firmware/` comes from its ESP32-C6 firmware, and `host/www/` is its web page. Both were changed. Everything here is
-under the same license, [CC BY-NC-SA 4.0](LICENSE-OpenEPaperLink.txt): share it with credit, under the same
-license, and **not for commercial use**.
+Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (commit fa91c50), whose authors also credit
+dmitry.gr and atc1441. The radio code in `firmware/` comes from its ESP32-C6 firmware and `host/www/` is its web page.
+Both were changed: the firmware got a USB link, a wiring check and a tag list, and lost its 2.4 GHz part. The web page
+got an "Add tag" button and hides settings that do not apply.
 
-The install page uses [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2, unchanged in `flasher/`, under its own
-[Apache 2.0 license](flasher/LICENSE).
+This project is under OpenEPaperLink's license, [CC BY-NC-SA 4.0](LICENSE-OpenEPaperLink.txt): share it with credit,
+under the same license, and **not for commercial use**. These parts have their own licenses instead:
+
+| Part | Copyright | License |
+|---|---|---|
+| `firmware/main/cc1101_radio.c` and `.h` (changed) | panStamp, Tyler Sommer | [LGPL 3.0](licenses/LGPL-3.0.txt) or later, with the [GPL](licenses/GPL-3.0.txt) it refers to |
+| `host/www/g5decoder.js` (unchanged) | BitBank Software, Inc. | [Business Source License 1.1](licenses/Group5-BSL-1.1.txt): no commercial products or services. [Apache 2.0](licenses/Apache-2.0.txt) from 2028-10-01 |
+| `flasher/`, [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2 (unchanged) | ESPHome | [Apache 2.0](flasher/LICENSE) |
+| ESP-IDF, compiled into `firmware-bin/` | Espressif Systems and others | [Apache 2.0](licenses/Apache-2.0.txt) and others, [listed by Espressif](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/COPYRIGHT.html) |
+
+The files in `firmware-bin/` can be rebuilt from `firmware/` with `scripts/build.ps1`.

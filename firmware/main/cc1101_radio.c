@@ -1,3 +1,4 @@
+// Changed in December 2026 for the OpenEPaperLink USB radio. Original: OpenEPaperLink commit fa91c50.
 // Large portions of this code was copied from:
 //  https://github.com/nopnop2002/esp-idf-cc1101 with the following copyright
 
