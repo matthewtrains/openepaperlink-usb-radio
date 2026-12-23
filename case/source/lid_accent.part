@@ -1,0 +1,23 @@
+partdown 2
+part "Lid accents" {
+  use b = part("base.part")
+  material "PLA"
+  color "#d97745"
+  made by print(walls: 3, infill: 15, multicolor: true, piece: "lid")
+  param deep: length = 0.6 in 0.4..1.2 "How deep the color goes"
+  let top_z = b.rim + 5
+  let hw = 10
+
+  // Orange borders round the vents, the name, and a ring at the foot of the mast. Three layers, so few color changes
+  let wave = formula(r, h, w, is: stroke([b.mast_x - sqrt(r * r - h * h), h], arc([b.mast_x - sqrt(r * r - h * h), -h], through: [b.mast_x - r, 0]), width: w))
+  let edged = formula(r, is: wave(r, hw + 1, 4.4) - wave(r, hw, 2))
+  sketch accents on xy(top_z) {
+    near = edged(15) + edged(21) + edged(27)
+    far = edged(75) + edged(81) + edged(87) + edged(93)
+    ring = circle(d: 15.6, center: [b.mast_x, 0]) - circle(d: 11.6, center: [b.mast_x, 0])
+    words = text("OEPL", height: 8, font: bold, at: [7.5, -4], align: center)
+    all = near + far + ring + words
+  }
+  inlay = extrude(accents, deep, down: true)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,107 @@
+partdown 2
+part "Case base" {
+  material "PETG"
+  color "#66727e"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+
+  // rough: every board size here is estimated from photos and pin spacing, not measured
+  param s3_l: length = 57 in 50..70 "S3 circuit board length"
+  param s3_w: length = 28 in 24..32 "S3 circuit board width"
+  param tails: length = 1.5 in 0.5..2.5 "Solder tails on the S3's face"
+  param radio_l: length = 28.7 in 24..40 "Radio board length"
+  param radio_w: length = 20.5 in 16..26 "Radio board width"
+  param plug_h: length = 14 in 10..20 "Dupont plug length"
+  param pins_h: length = 2.5 in 1.5..4 "Pin strip height"
+  param play: length = 1 in 0.4..2 "Room around the boards"
+  param bay: length = 26 in 15..50 "Space for the wires"
+  param wire: length = 82 in 60..100 "Antenna wire length"
+  param port_gap: length = 11.8 in 10..16 "USB ports, center to center"
+  param port_up: length = 1 in 0..2 "Extra room above the USB ports"
+  param wall: length = 2.4 in 1.6..4 "Wall"
+
+  let floor_z = 2.4
+  let pcb = 1.6
+  let iw = s3_w + play
+  let s3_len = s3_l + play
+  let radio_len = radio_l + play
+  let mast_zone = 16
+  let il = s3_len + bay + radio_len + mast_zone
+  let x0 = -il / 2
+  let s3_end = x0 + s3_len
+  let r0 = s3_end + bay
+  let r1 = r0 + radio_len
+  let mast_x = r1 + 9.15
+  let rail_z = floor_z + 4.1
+  let face_z = rail_z + tails
+  let port_z = face_z - 1.6
+  let plug_top = face_z + pcb + pins_h + plug_h
+  let radio_rail = floor_z + 4
+  let radio_top = radio_rail + pcb + pins_h + plug_h
+  let stop_z = plug_top + 2
+  let rim = plug_top + 6.9
+  let ledge = 10.4
+  let shelf = 14
+  let snap_z = rim - 2.6
+
+  // The outside, hollowed from above
+  sketch plan on xy { outline = rect(il + 2 * wall, iw + 2 * wall, corner: 5) }
+  body = extrude(plan, rim)
+  sketch room on xy(rim) { hollow = rect(il, iw, corner: 1) }
+  hollow = cut(room, depth: rim - floor_z)
+
+  // Rails that carry the upside-down S3 on its solder tails, clear of its parts
+  sketch s3_rails_shape on xy(floor_z - 0.2) {
+    long = rect(s3_len + 3 - 9, iw / 2 - ledge + 0.5, center: [x0 + 9 + (s3_len - 6) / 2, (iw / 2 + ledge + 0.5) / 2])
+    near = rect(9.8, iw / 2 - 11.5 + 0.5, center: [x0 + 4.6, (iw / 2 + 12) / 2])
+    one = long + near
+    both_sides = one + mirror(one, across: x)
+  }
+  s3_rails = extrude(s3_rails_shape, rail_z - floor_z + 0.2)
+
+  // Posts behind the S3, which take the push of a USB plug
+  sketch s3_posts_shape on xy(rail_z - 0.2) {
+    one = rect(3, iw / 2 - ledge + 0.5, center: [s3_end + 1.5, (iw / 2 + ledge + 0.5) / 2])
+    both_sides = one + mirror(one, across: x)
+  }
+  s3_posts = extrude(s3_posts_shape, face_z + pcb + 2 - rail_z + 0.2)
+
+  // Side blocks that hold the upside-down radio board by its edges and corners
+  let radio_in = radio_w / 2 - 1.2
+  sketch radio_blocks_shape on xy(floor_z - 0.2) {
+    one = rect(radio_len + 4.8, iw / 2 - radio_in + 0.5, center: [(r0 + r1) / 2, (iw / 2 + radio_in + 0.5) / 2])
+    both_sides = one + mirror(one, across: x)
+  }
+  radio_blocks = extrude(radio_blocks_shape, radio_rail + 4 - floor_z + 0.2)
+  sketch radio_seat_shape on xy(radio_rail + 4) { seat = rect(radio_len, radio_w + play * 0.8, center: [(r0 + r1) / 2, 0]) }
+  radio_seat = cut(radio_seat_shape, depth: 4)
+
+  // Seat for the mast's square foot, open toward the radio for the wire
+  sketch mast_block_shape on xy(floor_z - 0.2) { block = rect(x0 + il - mast_x + 8.1 + 0.5, 17.4, center: [(x0 + il + 0.5 + mast_x - 8.1) / 2, 0]) }
+  mast_block = extrude(mast_block_shape, shelf + 6 - floor_z + 0.2)
+  sketch mast_seat_shape on xy(shelf + 6) { seat = rect(13.4, 13.4, center: [mast_x, 0]) }
+  mast_seat = cut(mast_seat_shape, depth: 6)
+  sketch wire_way_shape on xy(shelf + 6) { way = rect(14, 10.4, center: [mast_x - 7 + 5.2, 0]) }
+  wire_way = cut(wire_way_shape, depth: shelf + 6 - floor_z)
+
+  // Openings for the ports themselves, and a recess for the cable's thicker end
+  sketch ports_shape on yz(x0 + 1) { ports = rect(port_gap + 11.2, 4.5 + port_up, center: [0, port_z - 0.35 + port_up / 2], corner: 1.2) }
+  ports = cut(ports_shape, depth: wall + 2)
+  sketch cable_room_shape on yz(x0 - 1.2) { room = rect(port_gap + 13.6, 8.4 + port_up, center: [0, port_z + port_up / 2], corner: 3) }
+  cable_room = cut(cable_room_shape, depth: wall)
+
+  // Grooves that the lid's ridges click into
+  let gy = iw / 2
+  sketch snap_grooves_shape on yz(-27) {
+    one = polygon([[gy - 0.2, snap_z - 1.3], [gy + 0.8, snap_z - 0.3], [gy + 0.8, snap_z + 0.3], [gy - 0.2, snap_z + 1.3]])
+    both_sides = one + mirror(one, across: y)
+  }
+  snap_grooves = cut(snap_grooves_shape, depth: 24)
+  sketch snap_grooves_2_shape on yz(47) {
+    one = polygon([[gy - 0.2, snap_z - 1.3], [gy + 0.8, snap_z - 0.3], [gy + 0.8, snap_z + 0.3], [gy - 0.2, snap_z + 1.3]])
+    both_sides = one + mirror(one, across: y)
+  }
+  snap_grooves_2 = cut(snap_grooves_2_shape, depth: 24)
+  frame print_bed = place(body.bottom, at: [0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

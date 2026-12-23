@@ -1,0 +1,20 @@
+[
+ {
+  "id": 0,
+  "name": "",
+  "desc": "Not configured",
+  "param": []
+ },
+ {
+  "id": 24,
+  "name": "External image",
+  "desc": "Image from external source",
+  "param": []
+ },
+ {
+  "id": 25,
+  "name": "Home Assistant",
+  "desc": "Image from Home Assistant",
+  "param": []
+ }
+]

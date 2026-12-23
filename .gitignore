@@ -1,0 +1,11 @@
+__pycache__/
+build/
+sdkconfig
+sdkconfig.old
+# Never publish these: tag lists, pictures and flash backups hold details of one home
+tagDB*.json
+tags.json
+config.json
+data*/
+backups/
+*.log

@@ -1,0 +1,67 @@
+partdown 2
+part "Fit test" {
+  use b = part("base.part")
+  material "PETG"
+  color "#9fb4a8"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // The case's own seats, cut down to a quick print. It follows the sizes in Case base
+  let f = b.floor_z
+  let t = 1.6
+  let low = 1.2
+  let len = b.s3_len + 3
+  let ow = b.iw + 2 * t
+  let radio_y = ow / 2 + b.radio_w / 2 + 0.4 * b.play + 1.4
+  let rail = b.rail_z - f
+  let face = b.face_z - f
+  let hi = face + b.pcb + 2
+
+  // S3 seat
+  sketch frame_plan on xy { ring = rect(len + b.wall, ow, center: [(len - b.wall) / 2, 0], corner: 1.5) - rect(len, b.iw, center: [len / 2, 0]) }
+  frame_wall = extrude(frame_plan, hi + b.port_up)
+  sketch rails_shape on xy {
+    one = rect(len - 9, b.iw / 2 - b.ledge + 0.5, center: [(len + 9) / 2, (b.iw / 2 + b.ledge + 0.5) / 2])
+    near = rect(9.8, b.iw / 2 - 11, center: [4.6, (b.iw / 2 + 12) / 2])
+    both_sides = one + near + mirror(one + near, across: x)
+  }
+  rails = extrude(rails_shape, rail)
+  sketch posts_shape on xy {
+    one = rect(3, b.iw / 2 - b.ledge + 0.5, center: [b.s3_len + 1.5, (b.iw / 2 + b.ledge + 0.5) / 2])
+    both_sides = one + mirror(one, across: x)
+  }
+  posts = extrude(posts_shape, hi)
+  sketch tie_shape on xy { tie = rect(3, b.iw + 1, center: [b.s3_len + 1.5, 0]) }
+  tie = extrude(tie_shape, low)
+  sketch ports_shape on yz(1) { ports = rect(b.port_gap + 11.2, 4.5 + b.port_up, center: [0, b.port_z - f - 0.35 + b.port_up / 2], corner: 1.2) }
+  ports = cut(ports_shape, depth: b.wall + 2)
+  sketch cable_room_shape on yz(-1.2) { room = rect(b.port_gap + 13.6, 13.4 + b.port_up, center: [0, b.port_z - f - 2.5 + b.port_up / 2], corner: 3) }
+  cable_room = cut(cable_room_shape, depth: b.wall)
+
+  // Radio seat, joined to its side
+  let rl = b.radio_len
+  let ri = b.radio_w / 2 - 1.2
+  let ro = b.radio_w / 2 + 0.4 * b.play + 1.6
+  sketch radio_plan on xy {
+    sides = rect(rl + 4.8, ro - ri, center: [rl / 2 + 4, radio_y + (ro + ri) / 2]) + rect(rl + 4.8, ro - ri, center: [rl / 2 + 4, radio_y - (ro + ri) / 2])
+  }
+  radio_sides = extrude(radio_plan, 8)
+  sketch ties_shape on xy {
+    ties = rect(2.4, 2 * ro - 1, center: [2.8, radio_y]) + rect(2.4, 2 * ro - 1, center: [rl + 5.2, radio_y])
+
+  }
+  ties = extrude(ties_shape, low)
+  sketch seat_shape on xy(8) { seat = rect(rl, b.radio_w + 0.8 * b.play, center: [rl / 2 + 4, radio_y]) }
+  seat = cut(seat_shape, depth: 4)
+
+  // Height posts: with the wires on, the plugs' tops should come no higher than these
+  sketch gauges on xy { s3_gauge = rect(13, 2.4, center: [40, -ow / 2 - 0.7]) }
+  s3_gauge = extrude(gauges, b.stop_z - f)
+  sketch gauges_2 on xy { radio_gauge = rect(10, 2.4, center: [10, radio_y + ro + 0.7]) }
+  radio_gauge = extrude(gauges_2, b.radio_top + 2 - f)
+  sketch mark_1_shape on s3_gauge.front { letters = text("S3", height: 5, font: bold, at: [40, 14], align: center) }
+  mark_1 = cut(mark_1_shape, depth: 0.6)
+  sketch mark_2_shape on radio_gauge.back { letters = text("R", height: 5, font: bold, at: [-10, 14], align: center) }
+  mark_2 = cut(mark_2_shape, depth: 0.6)
+  frame print_bed = place(frame_wall.bottom, at: [0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

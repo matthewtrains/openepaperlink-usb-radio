@@ -1,0 +1,63 @@
+menu "OEPL USB radio"
+
+  choice OEPL_LINK
+    prompt "Connection to the computer"
+    default OEPL_LINK_USB
+    config OEPL_LINK_USB
+      bool "The S3's own USB port"
+    config OEPL_LINK_UART0
+      bool "UART0 (boards that only have a USB-serial chip)"
+  endchoice
+
+  config OEPL_ALLOW_LIST_ONLY
+    bool "Only ever answer tags on the allow-list"
+    default y
+    help
+      The computer has to name every tag this radio may answer. Keep this on while testing near
+      a production access point.
+
+  config OEPL_SUBGIG_SUPPORT
+    bool
+    default y
+
+  config OEPL_DEBUG_PRINT
+    bool "Debug logging on the console UART"
+    default n
+
+  config OEPL_VERBOSE_DEBUG
+    depends on OEPL_DEBUG_PRINT
+    bool "Verbose debug logging"
+    default n
+
+  menu "CC1101 wiring"
+    config SCK_GPIO
+      int "SCK"
+      range 0 48
+      default 12
+    config MOSI_GPIO
+      int "MOSI"
+      range 0 48
+      default 11
+    config MISO_GPIO
+      int "MISO"
+      range 0 48
+      default 13
+    config CSN_GPIO
+      int "CSN"
+      range 0 48
+      default 10
+    config GDO0_GPIO
+      int "GDO0"
+      range 0 48
+      default 5
+    config GDO2_GPIO
+      int "GDO2"
+      range 0 48
+      default 6
+  endmenu
+
+  config SPI2_HOST
+    bool
+    default y
+
+endmenu

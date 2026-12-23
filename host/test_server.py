@@ -1,0 +1,313 @@
+"""The server against a simulated radio and tags, driven by the library the Home Assistant integration
+uses (py-oepl). Needs aiohttp and py-oepl: python3 -m unittest test_server"""
+
+import asyncio
+import io
+import json
+import logging
+import struct
+import tempfile
+import time
+import unittest
+
+import aiohttp
+from aiohttp import web
+from oepl import OEPLClient, TagCommand
+from PIL import Image
+
+import radioservice
+import server
+import store as store_module
+import tagimage
+import v2link as v2
+from test_host import FakeRadio
+
+A, B = "4467090000000001", "4467090000000002"
+logging.disable(logging.CRITICAL)
+
+
+class FakeSite(FakeRadio):
+    """A radio with tags that check in all the time; keeps what they receive."""
+
+    def __init__(self, tags=(A, B), cache_blocks=64):
+        super().__init__()
+        self.tags = [v2.parse_mac(t) for t in tags]
+        self.offers, self.blocks, self.got, self.commands = {}, {}, [], []
+        self.cache_blocks = cache_blocks
+        self.next_checkin = time.monotonic()
+        self.uptime = 1000
+        self.dead = False
+        self.answered = set()
+        self.kept = {}  # blocks a tag already has: (mac, version, block) -> bytes
+
+    def read(self, n):
+        if self.dead:
+            raise OSError("unplugged")
+        time.sleep(0.0005)
+        return super().read(n)
+
+    def close(self):
+        pass
+
+    def handle(self, ftype, seq, flags, payload):
+        new = seq != self.last_seq
+        if ftype == v2.HEARTBEAT and new:
+            self.uptime += 1000
+            status = struct.pack("<IBBbBHHHIIHHHHB", self.uptime, 25, self.channel, 0, 1, len(self.offers), 0, 0, 5, 6, 0, 0, 0, 0, 0)
+            self.last_seq, self.last_reply = seq, v2.build_frame(v2.STATUS, seq, v2.FLAG_RESPONSE, status)
+            self.out += self.last_reply
+            return
+        if new and not flags & v2.FLAG_RESPONSE:
+            if ftype == v2.SET_PENDING:
+                assert payload[:8] in self.allowed
+                self.offers[payload[:8]] = payload
+            elif ftype == v2.CANCEL_PENDING:
+                self.offers.pop(payload[:8], None)
+            elif ftype == v2.DATA_CHUNK:
+                ver, offset, _ = struct.unpack("<8sII", payload[:16])
+                self.blocks.setdefault((ver, offset // 4096), {})[offset] = payload[16:]
+                while len(self.blocks) > self.cache_blocks:
+                    del self.blocks[next(iter(self.blocks))]
+        saved = self.pending
+        super().handle(ftype, seq, flags, payload) if ftype != v2.SET_PENDING else self._ack(seq)
+        self.pending = saved  # the parent's own single tag stays unused
+
+    def _ack(self, seq):
+        self.last_seq, self.last_reply = seq, v2.build_frame(v2.ACK, seq, v2.FLAG_RESPONSE)
+        self.out += self.last_reply
+
+    def step(self):
+        if self.v2 and self.channel and time.monotonic() > self.next_checkin and len(self.events) < 4:
+            self.next_checkin = time.monotonic() + 0.03
+            for mac in self.tags:
+                if mac in self.allowed:
+                    self.answered.add(mac)
+                    self._checkin(mac)
+        super().step()
+
+    def _checkin(self, mac):
+        offer = self.offers.get(mac)
+        kind = offer[20] if offer else 0
+        adr = struct.pack("<BBbbHBBBHBB", 0, 0, 0, 21, 2950, 0x82, 0, 0, 0x17, 203, 0) + bytes(8)
+        self.events.append((v2.CHECKIN, mac + bytes(4) + struct.pack("<bB", -55, 200) + bytes(4) + b"\0" +
+                            (offer[8:16] if offer else bytes(8)) + bytes([kind]) + adr))
+        if not offer:
+            return
+        ver, size = offer[8:16], struct.unpack_from("<I", offer, 16)[0]
+        if kind == store_module.COMMAND_DATA:
+            self.commands.append((v2.format_mac(mac), offer[21]))
+        else:
+            data = b""
+            for block in range((size + 4095) // 4096):
+                want = min(4096, size - block * 4096)
+                parts = self.blocks.get((ver, block), {})
+                part = self.kept.get((mac, ver, block)) or b"".join(parts[k] for k in sorted(parts))
+                if len(part) != want:
+                    self.events.append((v2.DATA_NEEDED, mac + ver + struct.pack("<IIH", block * 4096, want, 140)))
+                    return
+                self.kept[mac, ver, block] = part
+                data += part
+            self.got.append((v2.format_mac(mac), kind, data))
+        del self.offers[mac]
+        self.events.append((v2.XFER_COMPLETE, mac + ver))
+
+
+def picture(colour="red", size=(296, 128)):
+    img = Image.new("RGB", size, "white")
+    img.paste(colour, (0, 0, size[0] // 2, size[1]))
+    return img
+
+
+class ServerTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.radios = []
+        await self.start()
+
+    async def start(self, **kwargs):
+        def connect():
+            self.radios.append(FakeSite(**kwargs))
+            return self.radios[-1]
+
+        self.store = store_module.Store(self.folder.name)
+        self.service = radioservice.RadioService(self.store, connect, 203, retry_s=0.05)
+        self.server = server.Server(self.store, self.service)
+        self.runner = web.AppRunner(self.server.app())
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        self.host = "127.0.0.1:%d" % site._server.sockets[0].getsockname()[1]
+        self.service.start()
+        self.http = aiohttp.ClientSession()
+        self.client = OEPLClient(self.host, session=self.http)
+
+    async def halt(self):
+        await self.client.disconnect()
+        await self.http.close()
+        await asyncio.to_thread(self.service.stop)
+        await self.runner.cleanup()
+        self.store.save()
+
+    async def asyncTearDown(self):
+        await self.halt()
+        self.folder.cleanup()
+
+    async def until(self, condition, seconds=8):
+        end = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), end, "timed out")
+            await asyncio.sleep(0.01)
+
+    async def post(self, path, headers=None, **form):
+        async with self.http.post(f"http://{self.host}/{path}", data=form, headers=headers) as r:
+            return r.status, await r.text()
+
+    async def test_integration_setup(self):
+        """What the Home Assistant integration asks for when it starts."""
+        info, config = await self.client.get_sysinfo(), await self.client.get_ap_config()
+        self.assertEqual((info.alias, config.subghz_channel, config.has_sub_ghz), ("OpenEPaperLink", 203, True))
+        self.assertRegex(await self.client.get_ap_mac(), r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+        self.store.add(A, "Kitchen")
+        await self.until(lambda: self.store.tags[A].get("seen"))
+        tag, = await self.client.get_tags()
+        self.assertEqual((tag.mac, tag.alias, tag.battery_mv, tag.temperature, tag.rssi, tag.hw_type),
+                         (A, "Kitchen", 2950, 21, -55, 0x82))
+        kind = await self.client.get_tag_type(tag.hw_type)
+        self.assertEqual((kind.width, kind.height), (296, 128))
+
+    async def test_picture_from_home_assistant(self):
+        self.store.add(A)
+        updates = []
+        self.client.on_tag_update(updates.append)
+        await self.client.connect()
+        await self.until(lambda: self.client.connected)
+        kind = await self.client.get_tag_type(0x82)
+        await self.client.tag(A).upload_image(picture(), tag_type=kind, wait=True, wait_timeout=8)
+        mac, dtype, data = self.radios[0].got[0]
+        expected = tagimage.encode(picture())
+        self.assertEqual((mac, dtype, len(data)), (A, expected[0], len(expected[1])))
+        wrong = sum((x ^ y).bit_count() for x, y in zip(data, expected[1]))
+        self.assertLess(wrong, 300)  # it sends a JPEG, which blurs the edge between the colours a little
+        self.assertTrue(updates)
+        shown = (await self.client.get_image(A)).convert("RGB")
+        self.assertEqual(shown.size, (296, 128))
+        self.assertGreater(shown.getpixel((20, 64))[0], 200)
+        self.assertLess(shown.getpixel((20, 64))[1], 60)
+        self.assertGreater(min(shown.getpixel((250, 64))), 200)
+
+    async def test_only_listed_tags_are_answered(self):
+        self.store.add(A)
+        await self.until(lambda: self.store.tags[A].get("seen"))
+        self.assertEqual(self.radios[0].answered, {v2.parse_mac(A)})
+        self.store.remove(A)
+        await self.until(lambda: self.radios[0].allowed == [])
+
+    async def test_commands(self):
+        self.store.add(A)
+        await self.client.send_tag_cmd(A, TagCommand.REBOOT)
+        await self.until(lambda: self.radios[0].commands)
+        self.assertEqual(self.radios[0].commands, [(A, 0)])
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        self.assertEqual((await self.post("tag_cmd", mac=A, cmd="deepsleep"))[0], 400)
+        self.assertEqual((await self.post("tag_cmd", mac=B, cmd="reboot"))[0], 400)
+
+    async def test_picture_behind_a_command_and_newest_wins(self):
+        self.store.add(A)
+        self.store.command(A, "scan")
+        for colour in ("black", "red", "black"):
+            self.store.set_picture(A, self.png(picture(colour)))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        self.assertEqual(self.radios[0].got[-1][1:], tagimage.encode(picture("black")))
+
+    @staticmethod
+    def png(img):
+        out = io.BytesIO()
+        img.save(out, "PNG")
+        return out.getvalue()
+
+    async def test_radio_unplugged_and_back(self):
+        self.store.add(A)
+        await self.until(lambda: self.service.state["connected"])
+        self.radios[0].dead = True
+        await self.until(lambda: not self.service.state["connected"])
+        self.assertIn("unplugged", self.service.state["error"])
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        self.assertGreaterEqual(len(self.radios), 2)
+
+    async def test_radio_restart_is_noticed(self):
+        self.store.add(A)
+        await self.until(lambda: self.service.state["connected"])
+        self.radios[0].uptime = 10 ** 6
+        await self.until(lambda: self.service.state["uptime_s"] >= 1000, 5)
+        self.radios[0].uptime = 0
+        await self.until(lambda: len(self.radios) == 2, 5)
+
+    async def test_restart_keeps_everything(self):
+        self.store.add(A, "Kitchen")
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        before = self.store.record(A)
+        await self.halt()
+        self.assertEqual((self.radios[0].channel, self.radios[0].allowed), (0, []))  # switched off
+        self.radios.clear()
+        await self.start()
+        after = self.store.record(A)
+        self.assertEqual((after["alias"], after["hash"], after["pending"]), ("Kitchen", before["hash"], 0))
+        await self.until(lambda: self.radios and self.radios[0].answered)
+        await asyncio.sleep(0.2)
+        self.assertEqual(self.radios[0].got, [])  # not sent a second time
+
+    async def test_many_tags_more_than_the_radio_can_store(self):
+        await self.halt()
+        self.radios.clear()
+        macs = [f"44670900000001{i:02X}" for i in range(60)]
+        await self.start(tags=macs, cache_blocks=64)
+        for i, mac in enumerate(macs):
+            self.store.add(mac)
+            img = picture()
+            img.putpixel((i, 100), (0, 0, 0))
+            img.putpixel((200, i), (0, 0, 0))
+            self.store.set_picture(mac, self.png(img))
+        await self.until(lambda: all(r["pending"] == 0 for r in self.store.records()), 25)
+        self.assertEqual(len({g[0] for g in self.radios[0].got}), 60)
+        self.assertEqual(len({g[2] for g in self.radios[0].got}), 60)
+
+    async def test_old_tag_list(self):
+        old = [[{"mac": A, "alias": "<b>Kitchen</b>", "hwType": 0x82}], [{"mac": B, "alias": "Other", "hwType": 0x33}]]
+        form = aiohttp.FormData()
+        form.add_field("file", json.dumps(old).encode(), filename="tagDB.json")
+        async with self.http.post(f"http://{self.host}/restore_db", data=form) as r:
+            self.assertEqual((r.status, await r.text()), (200, "1 tag(s) added or updated, 1 skipped"))
+        self.assertEqual(self.store.record(A)["alias"], "bKitchen/b")
+        async with self.http.get(f"http://{self.host}/backup_db") as r:
+            self.assertEqual((await r.json(content_type=None))[0][0]["mac"], A)
+
+    async def test_bad_input(self):
+        self.assertEqual((await self.post("add_tag", mac="nonsense"))[0], 400)
+        self.assertEqual((await self.post("save_apcfg", subghzchannel="99"))[0], 400)
+        self.store.add(A)
+        form = aiohttp.FormData({"mac": A})
+        form.add_field("file", b"not a picture", filename="x.jpg")
+        async with self.http.post(f"http://{self.host}/imgupload", data=form) as r:
+            self.assertEqual(r.status, 400)
+        async with self.http.get(f"http://{self.host}/../server.py") as r:
+            self.assertEqual(r.status, 404)
+        async with self.http.get(f"http://{self.host}/%2e%2e/server.py") as r:
+            self.assertIn(r.status, (403, 404))
+
+    async def test_other_websites_are_refused(self):
+        self.assertEqual((await self.post("add_tag", {"Origin": "http://evil.example"}, mac=A))[0], 403)
+        self.assertEqual((await self.post("add_tag", {"Host": "evil.example"}, mac=A))[0], 403)
+        self.assertEqual((await self.post("add_tag", {"Origin": f"http://{self.host}"}, mac=A))[0], 200)
+
+    async def test_settings(self):
+        await self.client.set_ap_config_item("alias", "Homelab")
+        self.assertEqual((await self.client.get_sysinfo()).alias, "Homelab")
+        await self.until(lambda: self.service.state["connected"])
+        self.assertEqual((await self.post("save_apcfg", subghzchannel="204"))[0], 200)
+        await self.until(lambda: self.radios[0].channel == 204)
+
+
+if __name__ == "__main__":
+    unittest.main()

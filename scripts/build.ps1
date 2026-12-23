@@ -1,0 +1,44 @@
+# Compiles the ESP32-S3 radio firmware. It only builds: nothing here talks to a board.
+#
+#   .\scripts\build.ps1                 for boards connected through the S3's own USB port
+#   .\scripts\build.ps1 -Link uart      for boards that only have a USB-serial chip
+#
+# ESP-IDF cannot build in a path with spaces, so the source is copied to $EspRoot\work first.
+param(
+    [ValidateSet('usb', 'uart')] [string]$Link = 'usb',
+    [string]$EspRoot = "$env:USERPROFILE\esp",
+    [string]$Python = "$env:USERPROFILE\AppData\Local\Programs\Python\Python313"
+)
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+$work = "$EspRoot\work\$Link"
+
+# Only for this process; the system PATH is not changed
+$env:IDF_PATH = "$EspRoot\esp-idf-v5.5.5"
+$env:IDF_TOOLS_PATH = "$EspRoot\tools"
+Remove-Item Env:MSYSTEM -ErrorAction SilentlyContinue
+$env:PATH = "$Python;$env:PATH"
+. "$env:IDF_PATH\export.ps1" | Out-Null
+
+New-Item -ItemType Directory -Force $work | Out-Null
+robocopy "$project\firmware" $work /MIR /XD build /XF sdkconfig /NJH /NJS /NDL /NFL | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "copying the source failed ($LASTEXITCODE)" }
+# A stale sdkconfig would hide changes to the defaults
+Remove-Item "$work\sdkconfig" -ErrorAction SilentlyContinue
+
+$defaults = 'sdkconfig.defaults'
+if ($Link -eq 'uart') { $defaults += ';sdkconfig.uart' }
+
+$ErrorActionPreference = 'Continue'
+Push-Location $work
+try {
+    idf.py "-DSDKCONFIG_DEFAULTS=$defaults" build
+    if ($LASTEXITCODE -ne 0) { Write-Output 'BUILD FAILED'; exit 1 }
+    idf.py merge-bin -o "oepl_usb_radio_$Link.bin"
+    if ($LASTEXITCODE -ne 0) { Write-Output 'MERGE FAILED'; exit 1 }
+} finally { Pop-Location }
+
+$out = "$project\firmware-bin"
+New-Item -ItemType Directory -Force $out | Out-Null
+Copy-Item "$work\build\oepl_usb_radio_$Link.bin" $out -Force
+Write-Output "BUILD OK: $out\oepl_usb_radio_$Link.bin"

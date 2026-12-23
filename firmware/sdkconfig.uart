@@ -1,0 +1,3 @@
+# Extra settings for the UART0 build (see scripts/build.ps1 -Link uart)
+CONFIG_OEPL_LINK_UART0=y
+CONFIG_ESP_CONSOLE_NONE=y

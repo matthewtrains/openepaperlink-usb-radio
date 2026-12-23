@@ -1,0 +1,124 @@
+# OpenEPaperLink over USB: no ESP32 access point needed
+
+An OpenEPaperLink server for a computer, VM or container. An ESP32-S3 with a CC1101 module on a USB cable does
+the sub-GHz radio, and the computer does everything else. The original web page and the Home Assistant
+integration work with it.
+
+![3D-printed case](docs/case.png)
+
+```
+Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + CC1101  ->  tags
+```
+
+> **Early version.** It works with real Chroma29 tags, but it is new and has not run for long. It is an
+> independent project based on OpenEPaperLink, not an official part of it.
+
+## What works
+
+- **Tags:** Chroma29 (296x128, black/white/red, hardware type 0x82) with OpenEPaperLink firmware. No other type.
+- **Web page:** OpenEPaperLink's own, with an extra "Add tag" button.
+- **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
+- **Commands:** reboot, scan, reset, refresh and clear.
+- **Old tag list:** restore the old access point's `tagDB.json` on the settings page (addresses and names).
+
+## What does not
+
+- The access point's own content (weather, calendar, clock and so on). Draw it in Home Assistant instead.
+- 2.4 GHz and Bluetooth tags, LED flashing, tag firmware updates.
+- Finding new tags by itself: the radio answers only the tags on the list, so add each one by its MAC address.
+- A password. As with the original, anyone on your network can use it. Do not open it to the internet.
+
+Not tested yet: range, long running, and many tags at once on a real radio (60 simulated tags pass).
+
+## Parts
+
+- ESP32-S3 board with 16 MB flash and 8 MB PSRAM (N16R8) and its own USB port.
+- CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board.
+
+| CC1101 module | ESP32-S3 |
+|---|---|
+| VCC | 3V3 (**never 5V**, it destroys the module) |
+| GND | GND |
+| SCK | GPIO 12 |
+| MOSI | GPIO 11 |
+| MISO | GPIO 13 |
+| CSN | GPIO 10 |
+| GDO0 | GPIO 5 |
+| GDO2 | GPIO 6 |
+
+Connect the antenna before powering the module. GPIO 35-37 are used by the N16R8's PSRAM.
+
+## 1. Flash the S3
+
+This replaces what is on the board. The files in `firmware-bin/` are complete images for address 0:
+
+```
+esptool --chip esp32s3 --port PORT write_flash 0x0 firmware-bin/oepl_usb_radio_usb.bin
+```
+
+Use the `usb` file for the port marked **USB**, and `uart` only for boards without one. If the board stays in
+boot mode afterwards, add `--after watchdog_reset` or replug it. To save the original first:
+`esptool --port PORT read_flash 0 ALL backup.bin`. That backup can contain Wi-Fi passwords, so keep it private.
+
+## 2. Test it
+
+In `host/`, after `pip install -r requirements.txt`:
+
+```
+python oepl_usb.py ports
+python oepl_usb.py check  --port PORT
+python oepl_usb.py listen --port PORT --channel 203
+python oepl_usb.py send   --port PORT --channel 203 --repeat 1 --mac TAG_MAC
+```
+
+`check` tests USB and every wire with the radio off, and `listen` never transmits. Channels 100-105 are
+868 MHz and 200-205 are 915 MHz. **Use only the ones allowed in your country.** The old access point's settings
+page shows which one your tags use.
+
+## 3. Install the server
+
+On Debian 13, copy `host/` over and run as root, with your channel:
+
+```
+sh install.sh 203
+```
+
+The web page is then at `http://ADDRESS/`, and that address is the host for the Home Assistant integration.
+Data is in `/var/lib/oepl`. Turn the old access point off first, or both answer the same tags.
+
+**In a container (tested on TrueNAS, unprivileged):** pass the S3 through as a USB device. The container needs no
+serial port. After the S3 is unplugged and plugged in again, restart the container, because the S3 gets a new
+USB number.
+
+A tag that lost its access point looks for one about once an hour. Taking its battery out and putting it back in
+makes it search at once.
+
+## Case
+
+`case/` has files for printing. Print `1-fit-test` first: board sizes differ between sellers, and these were
+partly estimated from photos. No part needs supports.
+
+- `2-base-no-feet`: has to be stuck down with foam tape, since it tips over easily with the mast on.
+  `2-base` has feet, but can tip over too.
+- `3-lid`: two colors, the second only in the first three layers.
+- `4-mast`: holds an 82 mm wire antenna straight. Print it with a brim, and in plastic without metal or carbon.
+
+`case/source/` has the CAD source. The finished case has not been printed and tried yet.
+
+## Building the firmware
+
+`scripts/build.ps1` compiles it on Windows with ESP-IDF 5.5.5, expected in `%USERPROFILE%\esp`. It never touches
+a board.
+
+## Tests
+
+In `host/`: `python -m unittest test_host` (protocol), `test_server` (the server with simulated tags and the
+Home Assistant integration's library; needs `aiohttp` and `py-oepl`) and `test_firmware_qemu` (the compiled
+firmware in Espressif's emulator).
+
+## License and credits
+
+Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (commit fa91c50): the radio code in
+`firmware/` comes from its ESP32-C6 firmware, and `host/www/` is its web page. Both were changed. Everything here is
+under the same license, [CC BY-NC-SA 4.0](LICENSE-OpenEPaperLink.txt): share it with credit, under the same
+license, and **not for commercial use**.

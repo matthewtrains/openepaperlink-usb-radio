@@ -1,0 +1,26 @@
+partdown 2
+part "Radio board" {
+  use b = part("base.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 5 g
+  color "#2f7d4f"
+  bought
+  designation "Ebyte E07-900M10S on 8-pin adapter, 28.7 x 20.5 mm"
+  // rough: heights are guesses; the outline is the seller's figure. Upside down, as it sits in the case
+  let x1 = b.r0 + b.play / 2
+  sketch board_plan on xy(b.radio_rail) { board = rect(b.radio_l, b.radio_w, center: [x1 + b.radio_l / 2, 0]) }
+  board = extrude(board_plan, b.pcb)
+  sketch can_plan on xy(b.radio_rail + 0.1) { can = rect(20, 14, center: [x1 + 17.6, 0]) }
+  can = extrude(can_plan, 2.9, down: true)
+  sketch plug_plan on xy(b.radio_rail - 2.7) { snap = rect(6, 3, center: [x1 + 26.5, 4.3], corner: 1) }
+  snap = extrude(plug_plan, 2.8)
+  let pins_at = grid(center: [x1 + 3.85, 0], count: [2, 4], step: [2.54, 2.54])
+  sketch strip_plan on xy(b.radio_rail + b.pcb - 0.1) { strip = rect(5, 10.1, center: [x1 + 3.85, 0]) }
+  strip = extrude(strip_plan, b.pins_h + 0.1)
+  sketch pin_plan on xy(b.radio_rail - 1.5) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pin_plan, 1.5 + b.pcb + b.pins_h + 6)
+  color can "#c4c0b4"
+  color snap "#d3a83a"
+  color strip "#444c55"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,81 @@
+partdown 2
+part "Lid" {
+  use b = part("base.part")
+  material "PLA"
+  color "#e8e4da"
+  made by print(walls: 3, infill: 15, multicolor: true, piece: "lid")
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param gap: length = 0.2 in 0.1..0.4 "Gap to the base, each side"
+  param bump: length = 0.7 in 0.4..1.2 "Click ridge height"
+
+  let ceil_z = b.rim + 2.6
+  let top_z = ceil_z + 2.4
+  let ty = b.iw / 2 - gap
+  let tx = b.x0 + gap
+
+  // The top, hollow underneath
+  sketch plan on xy(b.rim) { outline = rect(b.il + 2 * b.wall, b.iw + 2 * b.wall, corner: 5) }
+  cap = extrude(plan, top_z - b.rim)
+  sketch under_shape on xy(ceil_z) { room = rect(b.il, b.iw, corner: 1) }
+  under = cut(under_shape, depth: 2.6)
+
+  // Side skirts: they line the lid up, and stop the S3's plugs from working out
+  sketch skirts_shape on xy(b.stop_z) {
+    one = rect(b.r1 - 2 - b.x0 - 3, 1.6, center: [(b.r1 - 2 + b.x0 + 3) / 2, ty - 0.8])
+    end = rect(1.6, 20, center: [tx + 0.8, 0])
+    all = one + mirror(one, across: x) + end
+  }
+  skirts = extrude(skirts_shape, ceil_z + 0.2 - b.stop_z)
+
+  // Bar over the radio's plugs, between their two rows of wires
+  let bar_x = b.r0 + b.play / 2 + 3.85
+  sketch radio_bar_shape on xy(b.radio_top + 2) {
+    web = rect(1.4, 14, center: [bar_x, 0])
+    ends = rect(5, 1.6, center: [bar_x, 7]) + rect(5, 1.6, center: [bar_x, -7])
+    bar = web + ends
+  }
+  radio_bar = extrude(radio_bar_shape, ceil_z + 0.2 - b.radio_top - 2)
+
+  // Posts that hold the S3 down by its back, since its second row of pins has no plugs for the skirt to catch
+  param hold_gap: length = 1 in 0..2 "Gap between the posts and the S3"
+  let hold_z = b.face_z + b.pcb + hold_gap
+  sketch s3_holds_shape on xy(hold_z) {
+    posts = repeat(rect(5, 5, corner: 1), at: [[b.x0 + 13, 7.9], [b.s3_end - 5, 7.9], [b.x0 + 13, -7.9]])
+  }
+  s3_holds = extrude(s3_holds_shape, ceil_z + 0.2 - hold_z)
+
+  // Ridges that click into the base
+  sketch snap_ridges_shape on yz(-49) {
+    one = polygon([[ty - 0.3, b.snap_z - bump - 0.5], [ty, b.snap_z - bump - 0.2], [ty + bump, b.snap_z - 0.2], [ty + bump, b.snap_z + 0.2], [ty, b.snap_z + bump + 0.2], [ty - 0.3, b.snap_z + bump + 0.2]])
+    both_sides = one + mirror(one, across: y)
+  }
+  snap_ridges = extrude(snap_ridges_shape, 20)
+  sketch snap_ridges_2_shape on yz(25) {
+    one = polygon([[ty - 0.3, b.snap_z - bump - 0.5], [ty, b.snap_z - bump - 0.2], [ty + bump, b.snap_z - 0.2], [ty + bump, b.snap_z + 0.2], [ty, b.snap_z + bump + 0.2], [ty - 0.3, b.snap_z + bump + 0.2]])
+    both_sides = one + mirror(one, across: y)
+  }
+  snap_ridges_2 = extrude(snap_ridges_2_shape, 20)
+
+  // The mast comes up through here
+  mast_hole = hole(cap.top, at: [b.mast_x, 0], d: 11.6)
+
+  // Vents, drawn as waves coming off the antenna
+  let hw = 10
+  let wave = formula(r, is: stroke([b.mast_x - sqrt(r * r - hw * hw), hw], arc([b.mast_x - sqrt(r * r - hw * hw), -hw], through: [b.mast_x - r, 0]), width: 2))
+  sketch vents_shape on cap.top { waves = wave(15) + wave(21) + wave(27) }
+  vents = cut(vents_shape)
+  sketch vents_2_shape on cap.top { waves = wave(75) + wave(81) + wave(87) + wave(93) }
+  vents_2 = cut(vents_2_shape)
+
+  // A thumbnail slot on each side to lift the lid
+  sketch pry_shape on yz(9) {
+    one = rect(2.4, 1.4, center: [b.iw / 2 + b.wall, b.rim + 0.5])
+    both_sides = one + mirror(one, across: y)
+  }
+  pry = cut(pry_shape, depth: 18)
+  top_edge = chamfer(edges(cap.top, cap.sides), 1.2)
+  // Room for the orange accents, which print together with the lid
+  accents = cut(import: "lid_accent.part")
+  frame print_bed = place(cap.top, at: [0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

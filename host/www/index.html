@@ -1,0 +1,686 @@
+<!DOCTYPE HTML>
+<html>
+
+<head>
+	<meta http-equiv="content-type" content="text/html; charset=utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+
+	<title>Open EPaper Link Access Point</title>
+	<script src="main.js?2.93" defer></script>
+	<script src="g5decoder.js?2.93"></script>
+	<script src="usb-server.js" defer></script>
+	<link rel="stylesheet" href="main.css?2.93" type="text/css" />
+	<!--<link rel="icon" type="image/vnd.icon" href="favicon.ico">-->
+	<link rel="stylesheet"
+		  href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+	<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+</head>
+
+<body>
+	<header>
+		<nav>
+			<div>
+				<!-- tabs -->
+				<div class="tab-container">
+					<div class="logo">Open EPaper Link Access Point</div>
+					<div class="tablinks material-symbols-outlined" data-target="hometab" title="Dashboard">home</div>
+					<div class="tablinks material-symbols-outlined" data-target="tagtab" title="Tags">sell</div>
+					<div class="tablinks material-symbols-outlined" data-target="aptab" title="Access Points">cell_tower</div>
+					<!--<div class="tablinks material-symbols-outlined" data-target="templatetab" title="Templates">browse</div>-->
+					<div class="tablinks material-symbols-outlined" data-target="flashtab" title="Tag flasher" style="display:none;">flash_on</div>
+					<div class="tablinks material-symbols-outlined" data-target="configtab" title="Settings">settings</div>
+					<div class="tablinks material-symbols-outlined" data-target="logtab" title="Logging">text_snippet</div>
+					<button id="theme-toggle" class="theme-toggle-btn material-symbols-outlined" title="Toggle Theme" aria-label="Toggle Theme">light_mode</button>
+				</div>
+				<!-- /tabs -->
+				<div><span id="runstate"></div>
+				<div id="apstatebox"><span id="apstatecolor" style="font-size: 18px; vertical-align: bottom;" class="material-symbols-outlined">hourglass</span> <span id="apstate">loading</span><span id="radiomac" style="margin-left: 8px; opacity: 0.7; font-family: monospace;"></span></div>
+				<div><a href="/edit" target="littlefs" class="filebutton material-symbols-outlined">folder_open</a>
+				</div>
+			</div>
+		</nav>
+	</header>
+
+	<div class="container">
+
+		<div class="window">
+
+			<div id="hometab" class="tabcontent">
+				<div class="dash">
+					<section class="dcard span-all">
+						<div class="dstatus">
+							<div class="dmain">
+								<span class="material-symbols-outlined" id="dashboardStatusIcon">hourglass</span>
+								<div><b id="dbAlias">Access point</b><span id="dashboardStatus">initialising...</span> <span id="dbServing"></span></div>
+							</div>
+							<div class="dfact"><small>Radio</small><span id="dbRadio">-</span></div>
+							<div class="dfact"><small>Firmware</small><span id="dbFirmware">-</span></div>
+							<div class="dfact"><small>Network</small><span id="dbNetwork">-</span></div>
+							<div class="dfact"><small>Uptime</small><span id="dbUptime">-</span></div>
+							<div class="dfact"><small>Time</small><span id="dbTime">-</span></div>
+						</div>
+					</section>
+
+					<section class="dtiles span-all">
+						<div class="dtile" style="--c:var(--dash-purple)" onclick="setFilterAndShow('')"><span class="material-symbols-outlined">sell</span><div><b id="dashboardTagCount">0</b><span>tags</span></div></div>
+						<div class="dtile" style="--c:var(--dash-blue)" onclick="setFilterAndShow('pending')"><span class="material-symbols-outlined">hourglass_empty</span><div><b id="dashboardPending">0</b><span>pending data</span></div></div>
+						<div class="dtile" style="--c:var(--dash-teal)" onclick="setFilterAndShow('')"><span class="material-symbols-outlined">update</span><div><b id="dbUpdated">0</b><span>updated last hour</span></div></div>
+						<div class="dtile" style="--c:var(--dash-yellow)" onclick="setFilterAndShow('lowbatt')"><span class="material-symbols-outlined">battery_low</span><div><b id="dashboardLowBatt">0</b><span>low battery</span></div></div>
+						<div class="dtile" style="--c:var(--dash-red)" onclick="setFilterAndShow('inactive')"><span class="material-symbols-outlined">signal_disconnected</span><div><b id="dashboardTimeout">0</b><span>timeout</span></div></div>
+						<div class="dtile" style="--c:var(--dash-ok)" onclick="setFilterAndShow('remote')"><span class="material-symbols-outlined">cell_tower</span><div><b id="dbExternal">0</b><span>via other APs</span></div></div>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">priority_high</span>Needs attention</h2>
+						<ul class="dlist" id="dbAttention"></ul>
+					</section>
+
+					<section class="dcard" id="dbThumbCard">
+						<h2><span class="material-symbols-outlined">image</span>Just updated<a class="more" onclick="setFilterAndShow('')">all tags</a></h2>
+						<div class="dthumbs" id="dbThumbs"></div>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">schedule</span>Next updates</h2>
+						<ul class="dlist" id="dbNext"></ul>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">bar_chart</span>Fleet</h2>
+						<div class="dsub">Battery</div>
+						<div class="ddist" id="dbDistBatt"></div>
+						<div class="dsub">Signal</div>
+						<div class="ddist" id="dbDistRssi"></div>
+						<div class="dsub">Content</div>
+						<div class="ddist" id="dbDistContent"></div>
+						<div class="dsub">Tag types</div>
+						<div class="ddist" id="dbDistTypes"></div>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">memory</span>System</h2>
+						<div id="dbSystem"></div>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">cell_tower</span>Access points<a class="more" onclick="$(`[data-target='aptab']`).click()">details</a></h2>
+						<ul class="dlist" id="dbAps"></ul>
+					</section>
+
+					<section class="dcard">
+						<h2><span class="material-symbols-outlined">text_snippet</span>Recent log<a class="more" href="edit?edit=log.txt" target="_blank">full log</a></h2>
+						<div class="dlog" id="dbLog"></div>
+					</section>
+				</div>
+			</div>
+
+			<div id="tagtab" class="tabcontent">
+				<div class="tagheader">
+					<h3>Currently active tags</h3>
+					<div id="activefilter"></div><button class="material-symbols-outlined" id="toggleFilters">filter_alt</button>
+				</div>
+				<div id="filterOptions">
+					<div>
+						<div>group by</div>
+						<div>
+							<input type="radio" name="group" value="" id="rnone"><label for="rnone">None</label>
+						</div>
+						<div>
+							<input type="radio" name="group" value="model" id="rtagtype"><label for="rtagtype">Tag model</label>
+						</div>
+						<div>
+							<input type="radio" name="group" value="contentmode" id="rcontent"><label for="rcontent">Content</label>
+						</div>
+						<div>
+							<input type="radio" name="group" value="data-channel" id="rchannel"><label for="rchannel">Channel</label>
+						</div>
+					</div>
+					<div>
+						<div>sort by</div>
+						<div>
+							<input type="radio" name="sort" value="alias" id="ralias" checked><label for="ralias">Alias</label>
+						</div>
+						<div>
+							<input type="radio" name="sort" value="mac" id="rmac"><label for="rmac">Mac</label>
+						</div>
+						<div>
+							<input type="radio" name="sort" value="data-lastseen" id="rlastseen"><label for="rlastseen">Last seen</label>
+						</div>
+						<div>
+							<input type="radio" name="sort" value="data-nextupdate" id="rnext"><label for="rnext">Next update</label>
+						</div>
+					</div>
+					<div>
+						<div>filter</div>
+						<div>
+							<input type="checkbox" name="filter" value="local" id="rlocal"><label for="rlocal">local</label>
+						</div>
+						<div>
+							<input type="checkbox" name="filter" value="remote" id="rremote"><label for="rremote">remote</label>
+						</div>
+						<div>
+							<input type="checkbox" name="filter" value="inactive" id="rinactive"><label for="rinactive">timed out</label>
+						</div>
+						<div>
+							<input type="checkbox" name="filter" value="pending" id="rpending"><label for="rpending">pending</label>
+						</div>
+						<div>
+							<input type="checkbox" name="filter" value="lowbatt" id="rlowbatt"><label for="rlowbatt">low battery</label>
+						</div>
+						<div>
+							<input type="checkbox" name="filter" value="favorites" id="rfavorites"><label for="rfavorites">favorites</label>
+						</div>
+					</div>
+				</div>
+				<div id="taglist" class="taglist">
+					<div class="tagcard" id="tagtemplate">
+						<div class="currimg"><canvas class="tagimg"></div>
+						<div class="alias"></div>
+						<div class="mac"></div>
+						<div class="model"></div>
+						<div class="resolution"></div>
+						<div class="received"></div>
+						<div class="contentmode"></div>
+						<div class="lastseen"></div>
+						<div class="nextcheckin"></div>
+						<div class="nextupdate"></div>
+						<div class="uploadstatus" title="Data upload progress"></div>
+						<div class="corner">
+							<div class="waitingicon" title="New content is scheduled to be generated (as soon as possible, or shortly before the next expected checkin time)">&#9203;</div>
+							<div class="pendingicon" title="A new message is waiting for the tag to pick up">&circlearrowright;</div>
+							<div class="warningicon" title="This tag has not been seen for a long time">&#9888;
+							</div>
+							<div class="favoriteicon" title="Favorite (stored in this browser)"></div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div id="logtab" class="tabcontent">
+				<div class="tabheader">
+					<div><img id="clearlog" src="data:image/gif;base64,R0lGODlhEAAQAPMAANXV1e3t7d/f39HR0dvb2/Hx8dTU1OLi4urq6mZmZpmZmf///wAAAAAAAAAAAAAAACH5BAEAAAwALAAAAAAQABAAAARBkMlJq71Yrp3ZXkr4WWCYnOZSgQVyEMYwJCq1nHhe20qgCAoA7QLyAYU7njE4JPV+zOSkCEUSFbmTVPPpbjvgTAQAOw==
+				"></div>
+					<div><input type="checkbox" id="showdebug" value="1"><label for="showdebug">Show all websocket traffic</label></div>
+				</div>
+				<ul id="messages" class="messages">
+				</ul>
+			</div>
+
+			<div id="aptab" class="tabcontent">
+				<h3>Active access points</h3>
+
+				<div id="aplist">
+					<div id="apcard" class="apcard">
+						<p class="apip">194.109.6.66</p>
+						<p class="apalias">AP kitchen</p>
+						<div>
+							<span class="material-symbols-outlined">
+								sell
+							</span>
+							<span class="aptagcount">13</span>
+							<span class="material-symbols-outlined space">
+								cell_tower
+							</span>
+							<span class="apchannel">25</span>
+						</div>
+						<p class="apswversion">
+							fetching software version...
+						</p>
+					</div>
+				</div>
+			</div>
+
+			<div id="templatetab" class="tabcontent">
+				Work in progress...
+			</div>
+
+			<div id="flashtab" class="tabcontent">
+				<h3>Tag flasher</h3>
+				<div>
+					<div class="flashCol1">
+						<h4>Mode</h4>
+						<div style="max-width:400px;">
+							<button class="button" id="doAutoflash">Automatic flash</button><br><br>
+							With automatic flash, a tag is flashed to the latest firmware as soon as you connect it.
+							It sets the mac automatically, tries to recognize the type, and starts flashing. Currently, Solum M2 tags only.
+							<br><br>
+							<button class="button" id="doUSBflash">Command line</button><br><br>
+							Using <a href="https://github.com/OpenEPaperLink/OpenEPaperLink/tree/master/Tag_Flasher#oepl-flasherpy" target="_blank">OEPL-Flasher.py</a>, you have full control over the flashing of the tag.<br>
+							Use the --ip argument to connect to the flasher.<br>
+							<br>
+							Usage:<br>
+							<pre style="text-wrap: wrap;">
+OEPL-Flasher.py [-h] [-t IP] [-f] [-i] [-eep] [-n] [-z]
+[--pt] [--exit] [{read,write,autoflash,debug}] [filename]
+
+{read,write,autoflash,debug} Command to execute
+filename Filename for read/write commands
+
+options:
+-h, --help show this help message and exit
+-t IP, --ip IP IP Address to use
+-f, --flash Write to the flash
+-i, --infopage Write to the infopage/UICR
+-eep, --eeprom EEPROM operations
+-n, --nrf82511 nRF82511 programming
+-z, --zbs243 ZBS243 programming
+--pt, --passthrough Enters serial passthrough for debug output after flashing
+--exit Exit eeprom loader after sending data
+							</pre>
+						</div>
+						<h4>Other actions</h4>
+						<div>
+							<button class="button" id="doPowerOn">Power on</button><br><br>
+							<button class="button" id="doPowerOff">Power off</button><br><br>
+						</div>
+					</div>
+					<div class="console" id="flashconsole"></div>
+				</div>
+			</div>
+
+			<div id="configtab" class="tabcontent">
+				<h3>Access Point config</h3>
+				<p>
+					<label for="apcfgalias">Alias</label>
+					<input id="apcfgalias" type="text">
+				</p>
+				<p>
+					<label for="apcfgchid">IEEE 802.15.4 channel</label>
+					<select id="apcfgchid">
+						<option value="0" selected>auto</option>
+						<option value="11">11</option>
+						<option value="15">15</option>
+						<option value="20">20</option>
+						<option value="25">25</option>
+						<option value="26">26</option>
+						<option value="27">27</option>
+					</select>
+				</p>
+				<p title="Enable SubGhz support and select channel. This requires an AP that has an optional CC1101 SubGhz radio module attached.">
+					<label for="apcfgsubgigchid">SubGhz channel</label>
+					<select id="apcfgsubgigchid">
+						<option value="0" selected>disabled</option>
+						<option value="100">100 - 864.000 Mhz (Europe, etc)</option>
+						<option value="101">101 - 865.006 Mhz (Europe, etc)</option>
+						<option value="102">102 - 866.014 Mhz (Europe, etc)</option>
+						<option value="103">103 - 867.020 Mhz (Europe, etc)</option>
+						<option value="104">104 - 868.027 Mhz (Europe, etc)</option>
+						<option value="105">105 - 869.034 Mhz (Europe, etc)</option>
+						<option value="200">200 - 903.000 Mhz (US, etc)</option>
+						<option value="201">201 - 907.027 Mhz (US, etc)</option>
+						<option value="202">202 - 911.054 Mhz (US, etc)</option>
+						<option value="203">203 - 915.083 Mhz (US, etc)</option>
+						<option value="204">204 - 919.110 Mhz (US, etc)</option>
+						<option value="205">205 - 923.138 Mhz (US, etc)</option>
+					</select>
+				</p>
+				<p title="Sub-GHz data rate. 38.4 kbit/s lowers the symbol rate and the deviation for tags whose radio cannot demodulate 250 kbit/s. Channel grid, sync word, preamble, whitening and CRC are identical in both modes, but a tag has to be built for the rate set here: the two do not interoperate.">
+					<label for="apcfgsubgigspeed">SubGhz data rate</label>
+					<select id="apcfgsubgigspeed">
+						<option value="0" selected>250 kbit/s (default)</option>
+						<option value="1">38.4 kbit/s</option>
+					</select>
+				</p>
+				<p title="Enable Bluetooth (BLE) support. Only enable this if you have BLE capable tags. Changing this value requires a reboot to take effect.">
+					<label for="apcfgble">Bluetooth</label>
+					<select id="apcfgble">
+						<option value="1">enabled</option>
+						<option value="0" selected>disabled</option>
+					</select>
+				</p>
+				<p>
+					<label for="apcfgledbrightness">RGB LED brightness</label>
+					<select id="apcfgledbrightness">
+						<option value="0">off</option>
+						<option value="15">10%</option>
+						<option value="31">25%</option>
+						<option value="127" selected>50%</option>
+						<option value="191">75%</option>
+						<option value="255">100%</option>
+					</select>
+				</p>
+				<p>
+					<label for="apcfgtftbrightness">TFT brightness</label>
+					<select id="apcfgtftbrightness">
+						<option value="0">off</option>
+						<option value="20">10%</option>
+						<option value="64">25%</option>
+						<option value="128">50%</option>
+						<option value="192">75%</option>
+						<option value="255" selected>100%</option>
+					</select>
+				</p>
+				<p>
+					<label for="apcfglanguage">Content language</label>
+					<select id="apcfglanguage">
+						<option value="0" selected>EN English</option>
+						<option value="1">NL Nederlands</option>
+						<option value="2">DE Deutsch</option>
+						<option value="4">FR Français</option>
+						<option value="3">NO Norsk</option>
+						<option value="5">CZ Čeština</option>
+						<option value="6">SK Slovenčina</option>
+						<option value="7">PL Polski</option>
+						<option value="8">ES Español</option>
+						<option value="9">SV Svenska</option>
+						<option value="10">DK Dansk</option>
+						<option value="11">ET Eesti</option>
+					</select>
+				</p>
+				<p title="Depending on the content, a tag can sleep for
+			longer periods when no updates are expected
+			(like a date display). This setting specifies
+			the maximum sleep time.">
+					<label for="apclatency">Maximum sleep</label>
+					<select id="apclatency">
+						<option value="0" selected>shortest (40 sec)</option>
+						<option value="5">5 minutes</option>
+						<option value="10">10 minute</option>
+						<option value="30">30 minutes</option>
+						<option value="60">1 hour</option>
+					</select>
+				</p>
+				<p title="If connected to the website, don't sleep extra.
+			Latency will be around 40 seconds.">
+					<label for="apcpreventsleep">Shorten latency during config</label>
+					<select id="apcpreventsleep">
+						<option value="0">no</option>
+						<option value="1" selected>yes</option>
+					</select>
+				</p>
+				<p
+				   title="Stops updates at night, and put the tags to sleep.
+			During the configured night time, this overrides the maximum sleep time.">
+					<label for="apcnight1">No updates between</label>
+					<select id="apcnight1"></select>
+					<span style="align-self:center;">and</span>
+					<select id="apcnight2"></select>
+				</p>
+				<p title="Reboots every night at 3:56 for stability">
+					<label for="apcnightlyreboot">Nightly reboot</label>
+					<select id="apcnightlyreboot">
+						<option value="0">no</option>
+						<option value="1" selected>yes</option>
+					</select>
+				</p>
+				<p title="Turn off preview images on the webpage if you want to manage many tags,
+			to save file system space">
+					<label for="apcpreview">Preview images</label>
+					<select id="apcpreview">
+						<option value="1" selected>yes</option>
+						<option value="0">no</option>
+					</select>
+				</p>
+				<p
+				   title="When locking the tag inventory, the AP only accepts tags that are already in the database.
+			A C6/H2 radio then no longer answers other tags, so they look for another AP.
+			Learning mode also accepts new tags while they boot.">
+					<label for="apclock">Lock tag inventory</label>
+					<select id="apclock">
+						<option value="0" selected>no</option>
+						<option value="1">locked: don't add new tags</option>
+						<option value="2">learning: only add new tags that are booting</option>
+					</select>
+				</p>
+				<p title="Wifi transmit power">
+					<label for="apcwifipower">Wifi power</label>
+					<select id="apcwifipower">
+						<option value="78">19.5 dBm</option>
+						<option value="76">19.0 dBm</option>
+						<option value="74">18.5 dBm</option>
+						<option value="68">17.0 dBm</option>
+						<option value="60">15.0 dBm</option>
+						<option value="52">13.0 dBm</option>
+						<option value="44">11.0 dBm</option>
+						<option value="34" selected>8.5 dBm</option>
+						<option value="28">7.0 dBm</option>
+						<option value="20">5.0 dBm</option>
+						<option value="8">2.0 dBm</option>
+					</select>
+				</p>
+				<p title="Your local time zone">
+					<label for="apctimezone">Local time zone</label>
+					<select id="apctimezone">
+						<optgroup label="Europe">
+							<option value="CET-1CEST-2,M3.5.0/02:00:00,M10.5.0/03:00:00" selected>Central European
+								Time</option>
+							<option value="EET-2EEST-3,M3.5.0/03:00:00,M10.5.0/04:00:00">Athens, Greece</option>
+							<option value="GMT+0IST-1,M3.5.0/01:00:00,M10.5.0/02:00:00">Dublin, Ireland</option>
+							<option value="EET-2EEST-3,M3.5.0/03:00:00,M10.5.0/04:00:00">Helsinki, Finland</option>
+							<option value="WET-0WEST-1,M3.5.0/01:00:00,M10.5.0/02:00:00">Lisbon, Portugal</option>
+							<option value="GMT+0BST-1,M3.5.0/01:00:00,M10.5.0/02:00:00">London, Great Britain
+							</option>
+							<option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Kyiv, Ukraine</option>
+						</optgroup>
+						<optgroup label="USA / Canada">
+							<option value="HAW10">Hawaii Time</option>
+							<option value="AKST9AKDT,M3.2.0,M11.1.0">Alaska Time</option>
+							<option value="PST8PDT,M3.2.0,M11.1.0">Pacific Time</option>
+							<option value="MST7MDT,M3.2.0,M11.1.0">Mountain Time</option>
+							<option value="MST7">Arizona, no DST</option>
+							<option value="CST6CDT,M3.2.0,M11.1.0">Central Time</option>
+							<option value="EST5EDT,M3.2.0,M11.1.0">Eastern Time</option>
+						</optgroup>
+						<optgroup label="Australia / New Zealand">
+							<option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Melbourne, Sydney</option>
+							<option value="WST-8">Perth</option>
+							<option value="EST-10">Brisbane</option>
+							<option value="ACST-9:30ACDT,M10.1.0,M4.1.0/3">Adelaide</option>
+							<option value="CST-9:30">Darwin</option>
+							<option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Hobart</option>
+							<option value="NZST-12NZDT,M9.5.0,M4.1.0/3">New Zealand</option>
+						</optgroup>
+						<optgroup label="Asia">
+							<option value="JST-9">Tokyo</option>
+							<option value="WIB-7">Jakarta</option>
+							<option value="IST-2IDT,M3.4.4/26,M10.5.0">Jerusalem</option>
+							<option value="SGT-8">Singapore</option>
+							<option value="ULAT-8">Ulaanbaatar, Mongolia</option>
+						</optgroup>
+						<optgroup label="Central and South America">
+							<option value="BRT3">Brazil, Sao Paulo</option>
+							<option value="UTC+3">Argentina</option>
+							<option value="CST+6">Central America</option>
+						</optgroup>
+					</select>
+				</p>
+				<p title="Set to Broadcast if using a multi WiFi AP setup that does not support IGMP sniffing">
+					<label for="apcdiscovery">AP discovery method</label>
+					<select id="apcdiscovery">
+						<option value="0" selected>Multicast</option>
+						<option value="1">Broadcast</option>
+					</select>
+				</p>
+				<p title="Show a timestamp on the screen when the tag is updated">
+					<label for="apcshowtimestamp">Enable timestamp</label>
+					<select id="apcshowtimestamp">
+						<option value="0" selected>no</option>
+						<option value="1">yes</option>
+					</select>
+				</p>
+				<p>
+					<input type="button" value="Save" id="apcfgsave"><span id="apcfgmsg"></span>
+				</p>
+				<h3>Manage</h3>
+				<p>
+					<button type="button" id="rebootbutton">Reboot AP</button> Saves the tagDB and instantly reboots the Access Point
+				</p>
+				<p>
+					<a href="/backup_db" id="downloadDBbutton">Download tagDB</a>
+					<input type="file" id="fileInput" /><button id="uploadButton">Restore tagDB</button> from file
+				</p>
+				<p>
+					<button id="restoreFromLocal" class="wifibutton">Restore tagDB</button> Restores the tagDB with the auto-saved version by the browser.
+				</p>
+				<p>
+					<button type="button" id="updatebutton" class="tablinks" data-target="updatetab" title="Update">Update</button> Manage firmware of the ESP32
+				</p>
+				<p>
+					<a href="/setup" target="setup" class="wifibutton">WiFi config</a> Opens a new window with WiFi	config options
+				</p>
+				<p>
+					<br>
+					<a href="https://github.com/OpenEPaperLink/OpenEPaperLink" target="_new">Github OpenEPaperLink</a><br>
+					<a href="https://github.com/OpenEPaperLink/OpenEPaperLink/wiki" target="_new">OpenEPaperLink Wiki</a><br>
+				</p>
+			</div>
+
+			<div id="updatetab" class="tabcontent">
+				<h3>Firmware Updates</h3>
+				<div>
+					<div class="updateCol1">
+						<div id="easyupdate"></div>
+						<h4>Repository</h4>
+						<div>
+							<label for="repo">Repo</label><input type="text" id="repo" value="">
+							<button id="selectRepo">Change</button><br>
+							<p id="repoWarning" style="display:none" class="warning">
+								To change to this repository, select and confirm the build environment.
+							</p>
+							<label for="environment">Environment</label><input type="text" id="environment" readonly value="">
+							<button id="confirmSelectRepo">Confirm</button><button id="cancelSelectRepo">Cancel</button>
+						</div>
+						<h4>Releases</h4>
+                        To update to the latest version, use the big 'update now' button if it is shown on top of this screen.<br>
+                        To up/downgrade to other versions: for the smoothest experience, first update the ESP32 part and<br>
+                        without rebooting, update the filesystem, then reboot the AP and reload the webpage.<br>
+						<div id="releasetable" class="releasetable"></div>
+						<h4 id="radio_release_title"></h4>
+						<div id="radio_releasetable" class="releasetable"></div>
+						<div id="radio_releasetable1" class="releasetable"></div>
+						<h4>Other actions</h4>
+						<div>
+							<p id="rollbackOption" style="display:none">
+								<button type="button" id="rollbackBtn">Rollback to previous firmware</button>
+							</p>
+							<p id="updateC6Option" style="display:none;">
+								<button type="button" id="updateC6Btn">Update ESP32-C6</button>
+								<input type="checkbox" value="1" checked id="c6download">download latest version
+							</p>
+							<p id="flashTlsrOption" style="display:none;">
+								<button type="button" id="flashTlsrBtn">Flash TLSR (SWS)</button>
+								<input type="text" id="tlsrFile" value="/TLSR_AP_FW.bin" size="20">
+							</p>
+							<p id="radioTestOption" style="display:none;">
+								<button type="button" id="radioTestBtn">Test radio wiring</button>
+								checks every wire between the ESP32 and the C6/H2; the radio is offline for about 10 s
+							</p>
+							<p id="updateTagtypeOption">
+								<button type="button" id="updateTagtypeBtn">Update tagtype definitions</button>
+								<input type="checkbox" value="1" id="tagtype_clean">remove unused tagtype files
+							</p>
+							<details id="flashpins" class="advanced" style="display:none;margin:1em 0;">
+								<summary>Flash Pinout</summary>
+								<p style="margin-top:0.5em">
+									Used <b>only while flashing</b> a C6/H2 or a TLSR. Normal
+									operation always keeps the pinout this firmware was built
+									with, so a wrong value costs a flash attempt and nothing
+									else. Defaults are the board's real wiring.
+								</p>
+								<p><label for="fpin_sws">TLSR SWS</label> <select id="fpin_sws"></select></p>
+								<p><label for="fpin_reset">Reset</label> <select id="fpin_reset"></select></p>
+								<p><label for="fpin_txd">TX</label> <select id="fpin_txd"></select></p>
+								<p><label for="fpin_rxd">RX</label> <select id="fpin_rxd"></select></p>
+								<p><label for="fpin_prog">C6/H2 prog (GPIO0)</label> <select id="fpin_prog"></select></p>
+								<p><label for="fpin_dbgtxd" title="Pin the module transmits on - the ESP receives here">C6/H2 loader: module TX</label> <select id="fpin_dbgtxd"></select></p>
+								<p><label for="fpin_dbgrxd" title="Pin the module receives on - the ESP transmits here">C6/H2 loader: module RX</label> <select id="fpin_dbgrxd"></select></p>
+								<p style="font-size:90%;opacity:0.85">
+									Names are from the module's point of view, so they cross over:
+									"module TX" is where the ESP listens. On boards that share one
+									UART for running and for flashing, these are the same two pins
+									as TX and RX above &ndash; swapped. That is allowed on purpose;
+									nothing here demands seven different pins.
+								</p>
+								<p>
+									<button type="button" id="fpinSave">Save pins</button>
+									<button type="button" id="fpinReset">Back to build defaults</button>
+								</p>
+							</details>
+						</div>
+					</div>
+					<div class="console" id="updateconsole"></div>
+				</div>
+			</div>
+
+		</div>
+
+
+	</div>
+
+	<footer class="logbox">
+		<p>
+			<span>&nbsp;</span>
+			<span id="sysinfo"></span>
+		</p>
+	</footer>
+
+	<!-- -->
+
+	<dialog id="configbox">
+		<div class="closebtn2">&#10006;</div>
+		<h3 id="cfgmac">00000000</h3>
+		<p>
+			<label for="cfgalias">Alias</label>
+			<input id="cfgalias" type="text">
+		</p>
+		<p id="cfgodkeyrow" style="display:none">
+			<label for="cfgodkey">Encryption key</label>
+			<input id="cfgodkey" type="text" autocomplete="off" spellcheck="false" maxlength="32">
+		</p>
+		<p id="cfgodkeybuttons" style="display:none">
+			<label></label>
+			<button id="cfgodkeyadd">add without key</button>
+			<button id="cfgodkeyclear">remove</button>
+		</p>
+		<p>
+			<label for="cfgcontent">Content</label>
+			<select id="cfgcontent" onchange="contentselected()">
+			</select>
+			<button id="paintbutton"><i>A</i>&#128396;</button>
+		</p>
+		<div id="customoptions"></div>
+		<div id="advancedoptions" style="height: 0px;">
+			<p>Advanced options</p>
+			<p>
+				<label for="cfgrotate">Rotate image</label>
+				<select id="cfgrotate">
+					<option value="0">0 degrees</option>
+				</select>
+			</p>
+			<p>
+				<label for="cfglut">LUT</label>
+				<select id="cfglut">
+					<option value="0">auto</option>
+				</select>
+			</p>
+			<p>
+				<label for="cfginvert">Invert colors</label>
+				<select id="cfginvert">
+					<option value="0">off</option>
+					<option value="1">on</option>
+				</select>
+			</p>
+			<p class="tagbuttons">
+				<button id="cfgrefresh">force refresh</button>
+				<button id="cfgclrpending">clear pending</button>
+				<button id="cfgtagreboot">reboot</button>
+				<button id="cfgscan">scan</button>
+				<button id="cfgdeepsleep">deep sleep</button>
+				<button id="cfgreset">reset settings</button>
+				<button id="cfgautoupdate">auto update</button>
+				<button id="cfgdelete" title="remove"><img
+						 src="data:image/gif;base64,R0lGODlhEAAQAPMAANXV1e3t7d/f39HR0dvb2/Hx8dTU1OLi4urq6mZmZpmZmf///wAAAAAAAAAAAAAAACH5BAEAAAwALAAAAAAQABAAAARBkMlJq71Yrp3ZXkr4WWCYnOZSgQVyEMYwJCq1nHhe20qgCAoA7QLyAYU7njE4JPV+zOSkCEUSFbmTVPPpbjvgTAQAOw==	"></button>
+			</p>
+		</div>
+		<p id="savebar">
+			<span><input type="button" value="Save" id="cfgsave"></span>
+			<span id="cfgmore" title="advanced options">&#x25BC;</span>
+		</p>
+	</dialog>
+
+	<ul id="context-menu" style="display: none; position: absolute;">
+	</ul>
+
+</body>
+
+</html>
