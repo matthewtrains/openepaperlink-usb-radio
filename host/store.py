@@ -84,9 +84,11 @@ class Store:
         self.commands: dict[str, Offer] = {}
         self.tags: dict[str, dict] = self._load("tags.json")
         self.config: dict = self._load("config.json")
-        for mac in self.tags:
+        for mac, tag in self.tags.items():
             if self.image_path(mac).exists():
                 self._encode(mac)
+                if "shown" not in tag and tag["delivered"] == self.pictures[mac].version.hex():
+                    self._keep_shown(mac)  # a tag list from before this was kept
 
     def _load(self, name: str) -> dict:
         try:
@@ -96,6 +98,14 @@ class Store:
 
     def image_path(self, mac: str) -> pathlib.Path:
         return self.folder / "images" / f"{mac}.png"
+
+    def shown_path(self, mac: str) -> pathlib.Path:
+        """The picture the tag confirmed last, which stays while a newer one waits."""
+        return self.folder / "images" / f"{mac}.shown.png"
+
+    def _keep_shown(self, mac: str) -> None:
+        write_atomic(self.shown_path(mac), self.image_path(mac).read_bytes())
+        self.tags[mac]["shown"] = self.pictures[mac].version.hex()
 
     def _encode(self, mac: str) -> None:
         with Image.open(self.image_path(mac)) as img:
@@ -116,11 +126,13 @@ class Store:
         self.changed.set()
         self.notify(mac)
 
-    def add(self, mac_text: str, name: str = "") -> str:
+    def add(self, mac_text: str, name: str = "", room: str = "") -> str:
         mac = clean_mac(mac_text)
         with self.lock:
             tag = self.tags.setdefault(mac, {"name": "", "delivered": ""})
             tag["name"] = clean_name(name) or tag["name"]
+            if clean_name(room):
+                tag["room"] = clean_name(room)
             self.save()
         self._touch(mac)
         return mac
@@ -131,6 +143,8 @@ class Store:
             tag = self.tags[mac]
             if "alias" in form:
                 tag["name"] = clean_name(form["alias"])
+            if "room" in form:
+                tag["room"] = clean_name(form["room"])
             for key in ("rotate", "lut", "invert"):
                 if key in form:
                     tag[key] = int(form[key])
@@ -143,6 +157,7 @@ class Store:
             self.pictures.pop(mac, None)
             self.commands.pop(mac, None)
             self.image_path(mac).unlink(missing_ok=True)
+            self.shown_path(mac).unlink(missing_ok=True)
             self.save()
         self.changed.set()
 
@@ -197,6 +212,8 @@ class Store:
                     continue
                 tag = self.tags.setdefault(mac, {"name": "", "delivered": ""})
                 tag["name"] = clean_name(item.get("alias")) or tag["name"]
+                if clean_name(item.get("room")):
+                    tag["room"] = clean_name(item["room"])
                 added += 1
             self.save()
         self.changed.set()
@@ -240,6 +257,7 @@ class Store:
                 self.changed.set()  # a picture may have waited behind it
             elif mac in self.pictures and self.pictures[mac].version == version:
                 tag = self.tags[mac]
+                self._keep_shown(mac)
                 tag.update(delivered=version.hex(), sent_at=int(time.time()), updates=tag.get("updates", 0) + 1)
                 self.save()
             else:
@@ -269,6 +287,7 @@ class Store:
                 "invert": tag.get("invert", 0), "updatecount": tag.get("updates", 0),
                 "updatelast": tag.get("sent_at", 0), "ch": tag.get("channel", 0), "ver": tag.get("version", 0),
                 "imgtype": tagimage.RAW_2BPP if picture else 0, "imgcrc": -1,
+                "room": tag.get("room", ""), "shown": tag.get("shown", ""),  # only this server has these
             }
 
     def records(self) -> list[dict]:

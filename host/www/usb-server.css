@@ -1,0 +1,32 @@
+/* Additions of the USB radio server: tag pictures upright, large and clickable */
+.tagcard { width: 313px; }
+.currimg { float: none; position: static; margin: 0 0 6px; }
+.currimg canvas { max-width: 100%; height: auto; cursor: zoom-in; }
+
+#hometab .dthumbs { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+#hometab .dthumbs .frame { height: auto; justify-content: flex-start; }
+#hometab .dthumbs canvas { width: 100%; max-width: 302px; max-height: none; cursor: zoom-in; }
+
+#tagpreview {
+	margin: auto;
+	padding: 16px;
+	width: min(94vw, 926px);
+	color: var(--color-text);
+	background: var(--color-card-bg);
+	border: 1px solid var(--color-card-border);
+	border-radius: 8px;
+
+	&::backdrop { background: rgba(0, 0, 0, 0.6); }
+	& header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+	& h3 { flex: 1; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+	& button { padding: 8px 16px; cursor: pointer; }
+	& canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 1px solid #888; }
+	& p { margin-top: 10px; }
+}
+
+@media (max-width: 600px) {
+	.tagcard { width: 100%; min-height: 0; }
+	.currimg canvas { max-width: 100%; }
+}
+
+#layoutbutton { align-self: center; margin: 0 8px; padding: 6px 12px; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; cursor: pointer; white-space: nowrap; }

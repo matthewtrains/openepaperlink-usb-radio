@@ -1,8 +1,11 @@
 # OpenEPaperLink over USB: no ESP32 access point needed
 
 An OpenEPaperLink server for a computer, VM or container. An ESP32-S3 with a CC1101 module on a USB cable does
-the sub-GHz radio, and the computer does everything else. The original web page and the Home Assistant
-integration work with it.
+the sub-GHz radio, and the computer does everything else. The web page was overhauled, the original one is still
+included, and the Home Assistant integration works with it.
+
+> **AI disclaimer:** this project was modified using AI, and the changes have not been reviewed by a human.
+> Use it at your own risk.
 
 ![3D-printed case](docs/case.png)
 
@@ -16,7 +19,9 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 ## What works
 
 - **Tags:** Chroma29 (296x128, black/white/red, hardware type 0x82) with OpenEPaperLink firmware. No other type.
-- **Web page:** OpenEPaperLink's own, with an extra "Add tag" button.
+- **Overhauled web page:** a new modern layout, and the default. It groups tags by room, edits them, sends text,
+  pictures or drawings, and lists recent activity. It clearly marks tags with an update waiting, and shows what is
+  on a tag next to what is waiting. A button switches to OpenEPaperLink's original page and back.
 - **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
 - **Commands:** reboot, scan, reset, refresh and clear.
 - **Old tag list:** restore the old access point's `tagDB.json` on the settings page (addresses and names).
@@ -123,8 +128,9 @@ firmware in Espressif's emulator).
 
 Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (commit fa91c50), whose authors also credit
 dmitry.gr and atc1441. The radio code in `firmware/` comes from its ESP32-C6 firmware and `host/www/` is its web page.
-Both were changed: the firmware got a USB link, a wiring check and a tag list, and lost its 2.4 GHz part. The web page
-got an "Add tag" button and hides settings that do not apply.
+Both were changed: the firmware got a USB link, a wiring check and a tag list, and lost its 2.4 GHz part. The original
+web page got upright, clickable tag pictures, an "Add tag" button and a layout button, and hides settings that do not
+apply. The modern layout (`modern.html`, `.css` and `.js`) is new.
 
 This project is under OpenEPaperLink's license, [CC BY-NC-SA 4.0](LICENSE-OpenEPaperLink.txt): share it with credit,
 under the same license, and **not for commercial use**. These parts have their own licenses instead:

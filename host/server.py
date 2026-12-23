@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import ipaddress
 import json
 import logging
@@ -32,8 +33,10 @@ MAX_BODY = 25 * 1024 * 1024
 CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPaperLink", "led": 0, "tft": 0,
           "language": 0, "maxsleep": 10, "stopsleep": 0, "preview": 1, "nightlyreboot": 0, "lock": 1,
           "sleeptime1": 0, "sleeptime2": 0, "ble": 0, "discovery": 0, "showtimestamp": 0, "wifipower": 0,
-          "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0"}
-SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str}
+          "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0",
+          "lowbatt": 2400}
+SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str, "lowbatt": int}
+QUIET_S = 3600  # without a check-in for this long, a tag counts as gone quiet
 CHROMA29_TYPE = {
     "version": 3, "name": "Chroma29 2.9\"", "width": 296, "height": 128, "rotatebuffer": 1, "bpp": 2,
     "colortable": {"white": [255, 255, 255], "black": [0, 0, 0], "red": [255, 0, 0]},
@@ -78,6 +81,12 @@ class Server:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stop = asyncio.Event()
         self.tasks: set[asyncio.Task] = set()
+        # what happened since the start, for the modern page; check-ins apart, as there are many more
+        self.events = collections.deque(maxlen=300)
+        self.checkins = collections.deque(maxlen=300)
+        self.known = {tag["mac"]: tag for tag in store.records()}
+        now = time.time()
+        self.quiet = {m for m, t in self.known.items() if t["lastseen"] and now - t["lastseen"] > QUIET_S}
 
     # --- live updates --------------------------------------------------------------------------
 
@@ -87,8 +96,40 @@ class Server:
             self.loop.call_soon_threadsafe(self._send_tag, mac)
 
     def _send_tag(self, mac: str) -> None:
-        if self.clients and mac in self.store.tags:
-            self._spawn(self.send({"tags": [self.store.record(mac)]}))
+        if mac not in self.store.tags:
+            return
+        tag = self.store.record(mac)
+        self._note_changes(tag)
+        if self.clients:
+            self._spawn(self.send({"tags": [tag]}))
+
+    def note(self, text: str, bad: bool = False) -> None:
+        self.events.append({"time": int(time.time()), "text": text, "bad": bad})
+
+    def _note_changes(self, tag: dict) -> None:
+        mac, name = tag["mac"], tag["alias"] or tag["mac"]
+        old, self.known[mac] = self.known.get(mac), tag
+        if old is None:
+            self.note(f"{name} was added")
+            return
+        if tag["lastseen"] != old["lastseen"]:
+            self.checkins.append({"time": tag["lastseen"], "text": f"{name} checked in, {tag['RSSI']} dBm", "bad": False})
+            if not old["lastseen"]:
+                self.note(f"{name} checked in for the first time")
+            elif mac in self.quiet:
+                self.note(f"{name} is back")
+            self.quiet.discard(mac)
+        if tag["hash"] != old["hash"]:
+            self.note(f"{name} has a new picture waiting")
+        if tag["updatecount"] != old["updatecount"]:
+            self.note(f"{name} is showing its new picture")
+
+    def _note_quiet(self) -> None:
+        now = time.time()
+        for mac, tag in self.known.items():
+            if tag["lastseen"] and now - tag["lastseen"] > QUIET_S and mac not in self.quiet:
+                self.quiet.add(mac)
+                self.note(f"{tag['alias'] or mac} has not checked in for an hour", True)
 
     def _spawn(self, coroutine) -> None:
         task = asyncio.ensure_future(coroutine)
@@ -116,8 +157,13 @@ class Server:
                 "timeoutcount": sum(1 for t in tags if t["lastseen"] and now - t["lastseen"] > 3600)}
 
     async def ticker(self) -> None:
-        shown = None
+        shown = online = None
         while True:
+            self._note_quiet()
+            if self.radio and self.radio.state["connected"] != online:
+                if online is not None or self.radio.state["connected"]:
+                    online = self.radio.state["connected"]
+                    self.note("The radio is online" if online else "The radio went offline", not online)
             if self.clients:
                 await self.send({"sys": self.sys()})
                 error = self.radio.state["error"] if self.radio else ""
@@ -153,6 +199,19 @@ class Server:
         except KeyError:
             return web.Response(status=404)
         return web.Response(body=data, content_type="application/octet-stream")
+
+    async def picture(self, request: web.Request) -> web.StreamResponse:
+        """The newest picture of a tag, or the one it is showing, as a PNG."""
+        mac = request.match_info["mac"]
+        path = (self.store.shown_path if request.match_info["which"] == "shown" else self.store.image_path)(mac)
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            return web.Response(status=404)
+        return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+    async def activity(self, _request) -> web.Response:
+        return web.json_response({"events": list(self.events), "checkins": list(self.checkins)})
 
     async def tag_type(self, request: web.Request) -> web.Response:
         if request.match_info["type"].upper() != "82":
@@ -191,7 +250,7 @@ class Server:
 
     async def add_tag(self, request: web.Request) -> web.Response:
         form = await request.post()
-        self.store.add(str(form.get("mac", "")), str(form.get("alias", "")))
+        self.store.add(str(form.get("mac", "")), str(form.get("alias", "")), str(form.get("room", "")))
         return web.Response(text="Tag added")
 
     async def restore(self, request: web.Request) -> web.Response:
@@ -225,7 +284,11 @@ class Server:
         form = await request.post()
         mac, name = clean_mac(str(form.get("mac", ""))), str(form.get("cmd", ""))
         if name == "del":
+            title = self.store.tags[mac]["name"] or mac
             self.store.remove(mac)
+            self.known.pop(mac, None)
+            self.quiet.discard(mac)
+            self.note(f"{title} was removed")
         elif name in COMMANDS or name in ("clear", "refresh"):
             self.store.command(mac, name)
         else:
@@ -261,12 +324,16 @@ class Server:
     def app(self) -> web.Application:
         app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
 
-        async def index(_request):
-            return web.FileResponse(WWW / "index.html", headers={"Cache-Control": "no-cache"})
+        async def index(request):
+            # each page has a button that sets this cookie and loads the other one
+            page = "index.html" if request.cookies.get("layout") == "classic" else "modern.html"
+            return web.Response(body=(WWW / page).read_bytes(), content_type="text/html", charset="utf-8",
+                                headers={"Cache-Control": "no-store"})
 
         app.add_routes([
             web.get("/", index), web.get("/ws", self.websocket), web.get("/get_db", self.get_db),
             web.get("/current/{mac:[0-9A-F]{16}}.raw", self.image), web.get("/tagtypes/{type}.json", self.tag_type),
+            web.get("/{which:picture|shown}/{mac:[0-9A-F]{16}}.png", self.picture), web.get("/activity", self.activity),
             web.get("/get_ap_config", self.get_config), web.get("/sysinfo", self.sysinfo),
             web.get("/get_wifi_config", self.wifi_config), web.get("/backup_db", self.backup),
             web.post("/add_tag", self.add_tag), web.post("/restore_db", self.restore),

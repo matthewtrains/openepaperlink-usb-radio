@@ -1,0 +1,716 @@
+"use strict";
+// The modern layout of the USB radio server. It uses the same addresses as OpenEPaperLink's own page.
+
+const QUIET_S = 3600, W = 296, H = 128;
+const $ = s => document.querySelector(s);
+const main = $("main");
+const tags = new Map();
+let sys = {}, info = {}, config = {}, activity = { events: [], checkins: [] };
+let connected = false, loaded = false, offset = 0;
+
+// --- small tools ---------------------------------------------------------------------------------
+
+/** An element. Text always goes in as text, so a tag's name can never become HTML. */
+function h(name, props = {}, ...children) {
+	const e = document.createElement(name);
+	for (const [k, v] of Object.entries(props)) {
+		if (v === undefined || v === null || v === false) continue;
+		if (typeof v === "function") e[k] = v;
+		else if (k === "class") e.className = v;
+		else e.setAttribute(k, v === true ? "" : v);
+	}
+	e.append(...children.flat(9).filter(c => c !== undefined && c !== null && c !== false));
+	return e;
+}
+
+function load(key, fallback) {
+	try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function keep(key, value) {
+	try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window: only lasts until reload */ }
+}
+
+let toastTimer;
+function toast(text) {
+	const t = $("#toast");
+	t.textContent = text;
+	t.hidden = false;
+	clearTimeout(toastTimer);
+	toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+}
+
+function ask(title, text, action) {
+	const d = $("#ask");
+	d.querySelector("h2").textContent = title;
+	d.querySelector("p").textContent = text;
+	d.querySelector(".main").textContent = action;
+	d.showModal();
+	return new Promise(done => {
+		for (const b of d.querySelectorAll("button")) b.onclick = () => { d.close(); done(b.value === "yes"); };
+		d.onclose = () => done(false);  // the Escape key
+	});
+}
+
+/** Sends a form; shows the server's reason when it refuses. -> whether it worked */
+async function post(path, fields) {
+	const body = new FormData();
+	for (const [k, v] of Object.entries(fields)) body.append(k, v);
+	try {
+		const reply = await fetch(path, { method: "POST", body });
+		const text = await reply.text();
+		if (!reply.ok) toast(text || "The server refused this.");
+		return reply.ok ? text || "OK" : "";
+	} catch {
+		toast("The server did not answer.");
+		return "";
+	}
+}
+async function getJson(path) {
+	const reply = await fetch(path);
+	if (!reply.ok) throw new Error(reply.status);
+	return reply.json();
+}
+
+const now = () => Date.now() / 1000 + offset;
+function span(s) {
+	s = Math.max(0, s);
+	if (s < 90) return "1 min";
+	if (s < 5400) return Math.round(s / 60) + " min";
+	if (s < 129600) return Math.round(s / 3600) + " h";
+	return Math.round(s / 86400) + " days";
+}
+const ago = t => !t ? "Never" : now() - t < 60 ? "Just now" : span(now() - t) + " ago";
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const clock = t => {
+	const d = new Date(t * 1000), time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+	return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time;
+};
+
+// --- what a tag is doing ---------------------------------------------------------------------------
+
+const title = t => t.alias || t.mac;
+const newest = t => t.hash.slice(0, 16);
+const hasPicture = t => !/^0*$/.test(t.hash);
+const unseen = t => !t.lastseen;
+const quiet = t => !!t.lastseen && now() - t.lastseen > QUIET_S;
+const volts = t => t.batteryMv && t.batteryMv !== 1337 ? t.batteryMv : 0;
+const lowBattery = t => volts(t) > 0 && volts(t) < (config.lowbatt || 2400);
+const weak = t => !unseen(t) && !quiet(t) && t.RSSI < -85;
+const newPicture = t => t.pending > 0 && hasPicture(t) && newest(t) !== t.shown;
+const favorites = new Set(load("favorites", []));
+
+/** The labels under a tag: a waiting update always shows, also on a tag that is out of reach */
+function status(t) {
+	const labels = [];
+	if (t.pending) labels.push([newPicture(t) ? "New picture waiting" : "Update waiting", "new"]);
+	if (quiet(t)) labels.push(["Not seen for " + span(now() - t.lastseen), "bad"]);
+	else if (unseen(t)) labels.push(["Not seen yet", ""]);
+	return (labels.length ? labels : [["Up to date", ""]]).map(([text, kind]) => h("small", { class: kind }, text));
+}
+const problems = t => [
+	quiet(t) && ["has gone quiet", "Last seen " + ago(t.lastseen)],
+	lowBattery(t) && ["has a low battery", (volts(t) / 1000).toFixed(2) + " V"],
+	weak(t) && ["has a weak signal", t.RSSI + " dBm"],
+	t.wakeupReason === 0xFE && ["restarted after a crash", "Reported at its last full check-in"],
+	t.wakeupReason === 0xE0 && ["refused a firmware update", ""]].filter(Boolean);
+
+/** which: "now" is on the tag, "next" is waiting; without it, the best the server has */
+function eink(t, which) {
+	const kept = t.shown && which !== "next";
+	const version = kept ? t.shown : newest(t);
+	if (config.preview === 0) return h("span", { class: "eink" }, "Pictures are off in Settings");
+	if (!kept && which === "now" && hasPicture(t)) return h("span", { class: "eink" }, "Not known. This tag was last updated before the server kept a copy.");
+	if (!kept && !hasPicture(t)) return h("span", { class: "eink" }, "No picture yet");
+	return h("span", { class: "eink" }, h("img", {
+		src: `${kept ? "shown" : "picture"}/${t.mac}.png?${version}`, alt: "", width: W, height: H,
+		onerror: e => e.target.replaceWith("The picture could not be loaded") }));
+}
+
+function slot(t, line) {
+	return h("div", { class: "slot" },
+		h("div", {}, h("button", { type: "button", class: "tag", "data-key": "tag" + t.mac, "aria-label": "Open " + title(t),
+			onclick: () => { location.hash = "tag/" + t.mac; }, oncontextmenu: e => openMenu(e, t.mac) }, eink(t))),
+		h("div", {}, h("b", {}, (favorites.has(t.mac) ? "★ " : "") + title(t)), line ? h("small", {}, line) : h("div", { class: "labels" }, status(t))));
+}
+
+const sorted = list => list.sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true }));
+
+// --- live parts: drawn again when something changed ------------------------------------------------
+
+let parts = [];
+function live(draw) {
+	const box = h("div", { class: "live" });
+	parts.push({ box, draw, html: null });
+	return box;
+}
+function refresh() {
+	header();
+	const key = document.activeElement?.dataset?.key;
+	for (const p of parts) {
+		const fresh = h("div", {}, p.draw());
+		if (fresh.innerHTML === p.html) continue;  // keeps pictures from flickering
+		p.html = fresh.innerHTML;
+		p.box.replaceChildren(...fresh.childNodes);
+	}
+	if (key && document.activeElement === document.body) document.querySelector(`[data-key="${key}"]`)?.focus();
+}
+let waiting = false;
+function soon() {
+	if (waiting) return;
+	waiting = true;
+	setTimeout(() => { waiting = false; refresh(); }, 300);
+}
+
+function header() {
+	const o = $("#online");
+	const online = connected && sys.apstate === 1;
+	o.textContent = !connected ? "Server not reachable" : sys.apstate === undefined ? "Connecting" : online ? "Radio online" : "Radio offline";
+	o.className = online || (connected && sys.apstate === undefined) ? "" : "bad";
+	const page = location.hash.slice(1).split("/")[0] || "home";
+	for (const a of document.querySelectorAll("nav a")) {
+		const here = a.hash === "#" + (page === "tag" ? "tags" : page);
+		here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+	}
+	document.title = $("#brand").textContent = config.alias || "OpenEPaperLink";
+}
+
+// --- pages -----------------------------------------------------------------------------------------
+
+const list = load("modernlist", {});
+const view = { filter: "all", group: list.group || "room", sort: list.sort || "name", query: "" };
+function showTags(filter) {
+	view.filter = filter;
+	view.query = "";
+	location.hash = "tags";
+}
+
+const FILTERS = {
+	all: ["All tags", () => true], look: ["Needs a look", t => problems(t).length > 0], waiting: ["Waiting", t => t.pending > 0],
+	low: ["Low battery", lowBattery], quiet: ["Gone quiet", quiet], unseen: ["Not seen yet", unseen],
+	favorites: ["Favorites", t => favorites.has(t.mac)] };
+const CONTENT = { 0: "Not configured", 24: "External image", 25: "Home Assistant" };
+const content = t => CONTENT[t.contentMode] || "Other";
+const model = t => t.hwType === 0x82 ? 'Chroma29 2.9"' : "Type " + t.hwType.toString(16).toUpperCase();
+const GROUPS = {
+	room: ["Room", t => t.room || "No room"], model: ["Model", model], content: ["Content", content],
+	channel: ["Channel", t => t.ch ? "Channel " + t.ch : "Channel not known"], none: ["Nothing", () => "All tags"] };
+const SORTS = {
+	name: ["Name", () => 0], mac: ["Address", (a, b) => a.mac < b.mac ? -1 : 1], seen: ["Last seen", (a, b) => b.lastseen - a.lastseen],
+	signal: ["Weakest signal", (a, b) => (unseen(a) ? 0 : a.RSSI) - (unseen(b) ? 0 : b.RSSI)] };
+
+function logList(entries) {
+	return h("div", { class: "list log" }, entries.map(e =>
+		h("div", {}, h("time", {}, clock(e.time)), h("span", { class: e.bad && "bad" }, e.text))));
+}
+const facts = rows => h("dl", { class: "list" }, rows.map(([k, v]) => h("div", {}, h("dt", { class: "soft" }, k), h("dd", {}, v))));
+const channelText = () => config.subghzchannel ? String(config.subghzchannel) : "Off";
+
+function home() {
+	return live(() => {
+		if (!loaded) return h("p", { class: "big" }, "Loading the tags.");
+		const all = sorted([...tags.values()]);
+		if (!all.length) return h("section", {}, h("h1", { class: "headline" }, "No tags yet"),
+			h("p", { class: "big soft" }, "Add one by its address, or restore a saved tag list in Settings."),
+			h("div", { class: "row" }, h("a", { class: "button main", href: "#tags" }, "Add a tag")));
+		const count = f => all.filter(f).length;
+		const ok = count(t => !unseen(t) && !quiet(t) && !t.pending), wait = count(t => t.pending > 0), lost = count(quiet), never = count(unseen);
+		const issues = all.map(t => [t, problems(t)]).filter(([, p]) => p.length).map(([t, p]) =>
+			[title(t) + " " + p.map(([what]) => what).join(" and "), p.map(([, detail]) => detail).filter(Boolean).join(", "), "Open tag", () => { location.hash = "tag/" + t.mac; }]);
+		if (sys.apstate === 5) issues.unshift(["The radio is offline", info.radio_error || "", "Open radio", () => { location.hash = "radio"; }]);
+		if (never) issues.push([plural(never, "tag") + " not seen yet", "They show up at their first check-in", "Show them", () => showTags("unseen")]);
+		const recent = all.filter(t => t.updatelast).sort((a, b) => b.updatelast - a.updatelast).slice(0, 3);
+		const chart = (name, rows, pick) => h("div", {}, h("h3", {}, name), rows.map(r => {
+			const n = count(t => pick(t) === r);
+			return [h("p", {}, h("span", {}, r), h("b", {}, n)), h("div", { class: "meter" }, h("i", { style: `width:${Math.round(n / all.length * 100)}%` }))];
+		}));
+		const used = pick => [...new Set(all.map(pick))];
+		const more = issues.length - 8;
+		return [
+			h("section", { class: "split" },
+				h("div", {}, h("h1", { class: "headline" }, `${ok} of ${plural(all.length, "tag")} ${ok === 1 ? "is" : "are"} up to date`),
+					h("p", { class: "big soft", style: "margin-top:14px" }, [wait && `${plural(wait, "tag has", "tags have")} an update waiting.`,
+						lost && `${plural(lost, "tag has", "tags have")} gone quiet.`].filter(Boolean).join(" "))),
+				h("div", {}, h("h2", {}, "Needs a look"), h("div", { class: "list" },
+					issues.slice(0, 8).map(([what, detail, action, go], i) => h("div", {}, h("div", {}, h("b", {}, what), h("small", {}, detail)),
+						h("button", { type: "button", onclick: go, "data-key": "issue" + i, "aria-label": action + ": " + what }, action))),
+					more > 0 && h("div", {}, h("span", {}, `And ${more} more`), h("button", { type: "button", onclick: () => showTags("look") }, "Show all")),
+					!issues.length && h("p", {}, "Nothing right now.")))),
+			recent.length > 0 && h("section", {}, h("h2", {}, "Latest pictures"), h("div", { class: "shelf wide" }, recent.map(t => slot(t, ago(t.updatelast))))),
+			h("section", {}, h("h2", {}, "All tags at a glance"),
+				h("div", { class: "counts" }, [["All tags", all.length, "all"], ["Waiting", wait, "waiting"],
+					["Updated last hour", count(t => t.updatelast > now() - 3600), "all"], ["Low battery", count(lowBattery), "low"], ["Gone quiet", lost, "quiet"]]
+					.map(([name, n, f]) => h("button", { type: "button", "data-key": "count" + name, class: f === "waiting" && n > 0 && "some", onclick: () => showTags(f) }, h("b", {}, n), name))),
+				h("div", { class: "fleet" },
+					chart("Battery", ["Good", "Fair", "Low", "Not known"], t => !volts(t) ? "Not known" : lowBattery(t) ? "Low" : volts(t) > 2600 ? "Good" : "Fair"),
+					chart("Signal", ["Strong", "Fair", "Weak", "Not seen lately"], t => unseen(t) || quiet(t) ? "Not seen lately" : t.RSSI >= -65 ? "Strong" : t.RSSI >= -80 ? "Fair" : "Weak"),
+					chart("Content", used(content), content), chart("Tag types", used(model), model))),
+			h("section", { class: "split" },
+				h("div", {}, h("h2", {}, "Recent activity"), activity.events.length ? logList(activity.events.slice(-6).reverse()) : h("p", { class: "soft" }, "Nothing since the server started.")),
+				h("div", {}, h("h2", {}, "System"), facts([["Server", config.alias || ""], ["Software", info.buildversion || ""], ["Channel", channelText()],
+					["Running for", sys.uptime === undefined ? "" : span(sys.uptime)], ["Clock", clock(now())],
+					["Tag list", sys.recordcount === undefined ? "" : `${plural(sys.recordcount, "tag")}, ${(sys.dbsize / 1024).toFixed(1)} kB`],
+					["Free space", sys.littlefsfree ? (sys.littlefsfree / 1e9).toFixed(1) + " GB" : ""]])))];
+	});
+}
+
+function select(id, label, options, value, onchange) {
+	const s = h("select", { id, onchange: onchange && (e => onchange(e.target.value)) }, options.map(([v, text]) => h("option", { value: v }, text)));
+	s.value = value;
+	return h("div", {}, h("label", { for: id }, label), s);
+}
+function input(id, label, value = "", props = {}) {
+	const i = h("input", { id, autocomplete: "off", ...props });
+	i.value = value;
+	return h("div", {}, h("label", { for: id }, label), i);
+}
+const rooms = () => [...new Set([...tags.values()].map(t => t.room).filter(Boolean))].sort();
+const roomList = () => h("datalist", { id: "rooms" }, rooms().map(r => h("option", { value: r })));
+
+function tagsPage() {
+	const choices = o => Object.entries(o).map(([k, [text]]) => [k, text]);
+	const set = key => value => {
+		view[key] = value;
+		keep("modernlist", { group: view.group, sort: view.sort });
+		refresh();
+	};
+	const form = h("form", { class: "fields", hidden: true, onsubmit: async e => {
+		e.preventDefault();
+		const mac = $("#newmac").value.trim().toUpperCase();
+		if (!/^[0-9A-F]{16}$/.test(mac)) return toast("The address has 16 characters, using 0 to 9 and A to F.");
+		if (tags.has(mac)) return toast("This tag is already in the list.");
+		if (await post("add_tag", { mac, alias: $("#newname").value, room: $("#newroom").value })) {
+			toast("Added. The tag shows up at its next check-in.");
+			form.reset();
+			form.hidden = true;
+			await loadTags();
+		}
+	} }, input("newmac", "Address on the tag", "", { maxlength: 16, spellcheck: "false" }), input("newname", "Name", "", { maxlength: 60 }),
+		input("newroom", "Room", "", { maxlength: 60, list: "rooms" }), h("div", { class: "row" }, h("button", { class: "main" }, "Add tag")), roomList());
+	const search = input("search", "Search", view.query, { type: "search", placeholder: "Name, room or scanned address", oninput: e => { view.query = e.target.value; refresh(); },
+		onkeydown: e => {
+			// a barcode scanner types the address and presses Enter
+			const mac = e.target.value.trim().toUpperCase().padStart(16, "0");
+			if (e.key === "Enter" && tags.has(mac)) location.hash = "tag/" + mac;
+		} });
+	return [h("section", {},
+		h("div", { class: "row between" }, h("h1", {}, "Tags"), h("button", { type: "button", class: "main", onclick: () => { form.hidden = !form.hidden; if (!form.hidden) $("#newmac").focus(); } }, "Add tag")),
+		form,
+		h("div", { class: "filters" }, search, select("filter", "Show", choices(FILTERS), view.filter, set("filter")),
+			select("group", "Group by", choices(GROUPS), view.group, set("group")), select("sort", "Sort by", choices(SORTS), view.sort, set("sort")))),
+	live(() => {
+		if (!loaded) return h("p", { class: "big" }, "Loading the tags.");
+		const q = view.query.trim().toLowerCase();
+		const found = sorted([...tags.values()].filter(t => FILTERS[view.filter][1](t) && `${t.alias} ${t.room} ${t.mac}`.toLowerCase().includes(q))).sort(SORTS[view.sort][1]);
+		if (!found.length) return h("p", { class: "big" }, tags.size ? "No tag matches. Clear the search or choose All tags." : "No tags yet. Add one with the button above.");
+		const groups = new Map();
+		for (const t of found) {
+			const g = view.group === "room" && !rooms().length ? "All tags" : GROUPS[view.group][1](t);
+			groups.set(g, [...groups.get(g) || [], t]);
+		}
+		const last = "No room";
+		return [...groups].sort(([a], [b]) => (a === last) - (b === last) || a.localeCompare(b, undefined, { numeric: true }))
+			.map(([name, members]) => h("section", {}, h("h2", {}, name), h("div", { class: "shelf" }, members.map(t => slot(t)))));
+	})];
+}
+
+// --- one tag ---------------------------------------------------------------------------------------
+
+function backup() {  // the classic page restores from the same copy
+	keep("tagDB", Object.fromEntries(tags));
+}
+function favorite(mac) {
+	favorites.has(mac) ? favorites.delete(mac) : favorites.add(mac);
+	keep("favorites", [...favorites]);
+	refresh();
+}
+async function command(mac, cmd, done) {
+	if (await post("tag_cmd", { mac, cmd })) toast(done);
+}
+async function removeTag(mac) {
+	const name = title(tags.get(mac));
+	if (!await ask(`Remove ${name}?`, "The server forgets its name, room and picture, and stops answering it. You can add it again by its address.", "Remove tag")) return;
+	if (!await post("tag_cmd", { mac, cmd: "del" })) return;
+	tags.delete(mac);
+	toast(name + " was removed.");
+	if (location.hash === "#tag/" + mac) location.hash = "tags";
+	refresh();
+}
+const NEXT = " The tag does it at its next check-in.";
+const ACTIONS = [
+	["Refresh screen", mac => command(mac, "refresh", "Refresh waiting." + NEXT)],
+	["Clear waiting update", mac => command(mac, "clear", "Cleared. The tag keeps its current picture.")],
+	["Restart tag", mac => command(mac, "reboot", "Restart waiting." + NEXT)],
+	["Find best channel", mac => command(mac, "scan", "Channel search waiting." + NEXT)]];
+
+function openMenu(event, mac) {
+	event.preventDefault();
+	const menu = $("#menu");
+	const item = (name, go) => h("button", { type: "button", role: "menuitem", class: name === "Remove tag" && "bad", onclick: () => { closeMenu(); go(mac); } }, name);
+	menu.replaceChildren(item("Open or edit", () => { location.hash = "tag/" + mac; }), ...ACTIONS.map(a => item(...a)),
+		item(favorites.has(mac) ? "Remove from favorites" : "Add to favorites", favorite), item("Remove tag", removeTag));
+	menu.hidden = false;
+	const box = event.target.getBoundingClientRect();  // from the keyboard there is no pointer position
+	const [x, y] = event.clientX || event.clientY ? [event.clientX, event.clientY] : [box.left + 20, box.top + 20];
+	menu.style.left = scrollX + Math.max(8, Math.min(x, document.documentElement.clientWidth - menu.offsetWidth - 8)) + "px";
+	menu.style.top = scrollY + Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+	menu.firstChild.focus();
+}
+function closeMenu() { $("#menu").hidden = true; }
+document.addEventListener("click", e => { if (!e.target.closest("#menu")) closeMenu(); });
+document.addEventListener("keydown", e => {
+	const items = [...$("#menu").children], at = items.indexOf(document.activeElement);
+	if ($("#menu").hidden) return;
+	if (e.key === "Escape") closeMenu();
+	if (at >= 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+		e.preventDefault();
+		items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+	}
+});
+
+function composer(mac) {
+	const canvas = h("canvas", { width: W, height: H, "aria-label": "Preview of the picture to send" });
+	const c = canvas.getContext("2d");
+	const ink = h("canvas", { width: W, height: H }), pen = ink.getContext("2d");
+	let photo = null, drawn = false, color = "", from = null;
+	const text = id => $("#" + id)?.value.trim() || "";
+	const write = (words, x, y, size, weight, fill) => {
+		do c.font = `${weight} ${size}px Archivo, Arial, sans-serif`; while (c.measureText(words).width > W - 2 * x && --size > 8);
+		c.fillStyle = fill;
+		c.fillText(words, x, y);
+	};
+	const draw = () => {
+		c.fillStyle = "#fff";
+		c.fillRect(0, 0, W, H);
+		if (photo) {
+			const k = Math.min(W / photo.width, H / photo.height), w = photo.width * k, high = photo.height * k;
+			c.drawImage(photo, (W - w) / 2, (H - high) / 2, w, high);
+		}
+		c.textBaseline = "middle";
+		if (text("phead")) {
+			c.fillStyle = "#f00";
+			c.fillRect(0, 0, W, 36);
+			write(text("phead"), 10, 19, 24, 700, "#fff");
+		}
+		write(text("pvalue"), 10, 69, 50, 700, "#000");
+		write(text("psub"), 10, 111, 18, 600, "#000");
+		c.drawImage(ink, 0, 0);
+	};
+	const clear = () => {
+		photo = null;
+		drawn = false;
+		pen.clearRect(0, 0, W, H);
+		file.value = "";
+		for (const id of ["phead", "pvalue", "psub"]) $("#" + id).value = "";
+		draw();
+	};
+	const at = e => {
+		const r = canvas.getBoundingClientRect();
+		return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+	};
+	canvas.onpointerdown = e => {
+		if (!color) return;
+		canvas.setPointerCapture(e.pointerId);
+		from = at(e);
+		canvas.onpointermove(e);
+	};
+	canvas.onpointermove = e => {
+		if (!from) return;
+		const to = at(e);
+		pen.strokeStyle = color;
+		pen.lineWidth = color === "#fff" ? 12 : 4;
+		pen.lineCap = "round";
+		pen.beginPath();
+		pen.moveTo(...from);
+		pen.lineTo(to[0] + 0.01, to[1]);
+		pen.stroke();
+		from = to;
+		drawn = true;
+		draw();
+	};
+	canvas.onpointerup = canvas.onpointercancel = () => { from = null; };
+	const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+		if (!file.files[0]) return;
+		try {
+			photo = await createImageBitmap(file.files[0]);
+			draw();
+		} catch { toast("This file could not be read as a picture."); }
+	} });
+	const send = async e => {
+		e.preventDefault();
+		if (!photo && !drawn && !["phead", "pvalue", "psub"].some(text)) return toast("Type something, choose a picture or draw first.");
+		draw();
+		const blob = await new Promise(done => canvas.toBlob(done, "image/png"));
+		const body = { mac, dither: photo ? 1 : 0, file: blob };
+		if (await post("imgupload", body)) {
+			toast("Sent to the server. The tag gets it at its next check-in.");
+			await loadTags();
+			side = "next";
+			refresh();
+		}
+	};
+	const field = (id, label, max) => input(id, label, "", { maxlength: max, oninput: draw });
+	setTimeout(draw);
+	document.fonts?.load("700 24px Archivo").then(() => canvas.isConnected && draw()).catch(() => {});
+	return h("form", { onsubmit: send, "aria-label": "Send a picture" },
+		h("div", { class: "fields" }, field("phead", "Title", 40), field("pvalue", "Large text", 30), field("psub", "Small text", 60)),
+		h("div", { class: "shell composer" }, h("div", { class: "eink" }, canvas)),
+		h("div", { class: "row", style: "margin-top:12px;align-items:end" }, h("button", { class: "main" }, "Send to tag"),
+			h("button", { type: "button", onclick: () => file.click() }, "Choose a picture"), file,
+			h("div", { style: "width:150px" }, h("label", { for: "pen", style: "font-size:14px" }, "Draw with"), (() => {
+				const s = h("select", { id: "pen", onchange: () => { color = s.value; canvas.classList.toggle("pen", !!color); } },
+					[["", "Nothing"], ["#000", "Black"], ["#f00", "Red"], ["#fff", "White"]].map(([v, t]) => h("option", { value: v }, t)));
+				return s;
+			})()), h("button", { type: "button", onclick: clear }, "Start over")));
+}
+
+let side = "now";
+function tagPage(mac) {
+	const t = tags.get(mac);
+	if (!t) return h("section", {}, h("p", { class: "big" }, loaded ? "This tag is not in the list." : "Loading the tag."), loaded && h("p", {}, h("a", { href: "#tags" }, "Back to tags")));
+	side = newPicture(t) && !t.shown ? "next" : "now";
+	const turns = [["0", "No"], ["1", "90 degrees"], ["2", "180 degrees"], ["3", "270 degrees"]];
+	const edit = h("form", { class: "fields", onsubmit: async e => {
+		e.preventDefault();
+		const values = { mac, contentmode: 0, alias: $("#ename").value, room: $("#eroom").value, rotate: $("#erotate").value, invert: $("#einvert").value, lut: $("#elut").value };
+		if (!await post("save_cfg", values)) return;
+		toast("Saved.");
+		await loadTags();
+		backup();
+	} }, input("ename", "Name", t.alias, { maxlength: 60 }), input("eroom", "Room", t.room, { maxlength: 60, list: "rooms" }),
+		select("erotate", "Rotate picture", turns, String(t.rotate)), select("einvert", "Invert colors", [["0", "Off"], ["1", "On"]], String(t.invert)),
+		select("elut", "Screen refresh (LUT)", [["0", "Auto"]], "0"), h("p", { class: "soft" }, "Rotate and invert apply from the next picture on."),
+		h("div", { class: "row" }, h("button", { class: "main" }, "Save changes")), roomList());
+	const get = () => tags.get(mac);
+	return [live(() => h("div", { class: "row" }, h("a", { class: "button", href: "#tags" }, "Back to tags"),
+		h("button", { type: "button", "data-key": "fav", "aria-pressed": String(favorites.has(mac)), onclick: () => favorite(mac) }, favorites.has(mac) ? "★ Favorite" : "☆ Add to favorites"))),
+	h("section", { class: "tagpage" },
+		h("div", {}, live(() => {
+			const t = get();
+			if (!t) return h("p", { class: "big" }, "This tag was removed.");
+			const waits = newPicture(t);
+			if (!waits) side = "now";
+			const tab = (name, text, off) => h("button", { type: "button", "data-key": "side" + name, class: side === name && "main", "aria-pressed": String(side === name), disabled: off, onclick: () => { side = name; refresh(); } }, text);
+			return [h("div", { class: "shell" }, eink(t, side)), h("div", { class: "row", style: "margin-top:12px" },
+				tab("now", "On the tag now"), tab("next", waits ? "Waiting to be sent" : "Nothing waiting", !waits))];
+		}), h("h2", {}, "Edit this tag"), edit, h("h2", {}, "Send a picture"), composer(mac)),
+		h("div", {}, live(() => {
+			const t = get();
+			if (!t) return null;
+			return [h("h1", {}, title(t)), h("p", { class: "soft" }, t.room || "No room"), facts([["Status", h("div", { class: "labels" }, status(t))], ["Last seen", ago(t.lastseen)],
+				["Picture updated", ago(t.updatelast)], ["Pictures received", t.updatecount], ["Signal", unseen(t) ? "Not known" : t.RSSI + " dBm"], ["Battery", volts(t) ? (volts(t) / 1000).toFixed(2) + " V" : "Not known"],
+				["Temperature", unseen(t) ? "Not known" : `${t.temperature} °C (${Math.round(t.temperature * 1.8 + 32)} °F)`],
+				["Content", content(t)], ["Channel", t.ch || "Not known"], ["Model", `${model(t)}, ${W} × ${H}`], ["Tag firmware", t.ver ? t.ver.toString(16).toUpperCase().padStart(4, "0") : "Not known"], ["Address", t.mac]])];
+		}), h("div", { class: "row", style: "margin-top:20px" }, ACTIONS.map(([name, go]) => h("button", { type: "button", onclick: () => go(mac) }, name)),
+			h("button", { type: "button", onclick: async () => {
+				if (await ask("Reset this tag's own settings?", "The tag goes back to its firmware's default settings. Its name and picture on the server stay.", "Reset")) command(mac, "reset", "Reset waiting." + NEXT);
+			} }, "Reset tag settings"), h("button", { type: "button", class: "bad", onclick: () => removeTag(mac) }, "Remove tag"))))];
+}
+
+// --- radio, activity, settings -----------------------------------------------------------------------
+
+function radio() {
+	return [h("h1", {}, "Radio"), live(() => {
+		const heard = [...tags.values()].filter(t => !unseen(t) && !quiet(t)).sort((a, b) => b.RSSI - a.RSSI);
+		const online = sys.apstate === 1;
+		return h("section", { class: "split" },
+			h("div", {}, h("h2", {}, "USB radio"), facts([["Status", h("span", { class: online ? "" : "bad" }, online ? "Online" : sys.apstate === 7 ? "Switched off for testing" : "Offline")],
+				["Channel", channelText()], ["Connection", "USB cable"], ["Tags heard in the last hour", `${heard.length} of ${tags.size}`],
+				["Reconnected", info.radio_reconnects === undefined ? "" : plural(info.radio_reconnects, "time")],
+				["Messages received", info.radio_rx ?? ""], ["Messages sent", info.radio_tx ?? ""]]),
+				!online && info.radio_error && h("p", { class: "bad", style: "margin-top:12px" }, info.radio_error),
+				h("p", { style: "margin-top:14px" }, h("a", { class: "button", href: "#settings" }, "Change the channel"))),
+			h("div", {}, h("h2", {}, "How well it hears each tag"), h("div", { style: "margin-top:10px;padding-top:8px;border-top:2px solid var(--ink)" },
+				heard.map(t => h("div", { class: "signal" }, h("a", { href: "#tag/" + t.mac, "data-key": "sig" + t.mac }, title(t)),
+					h("div", { class: "meter" + (t.RSSI < -80 ? " bad" : "") }, h("i", { style: `width:${Math.max(4, Math.min(100, (t.RSSI + 100) * 1.7))}%` })), h("b", {}, t.RSSI + " dBm"))),
+				h("p", { class: "soft" }, heard.length ? "A longer bar is a stronger signal." : "No tag has checked in during the last hour."))));
+	})];
+}
+
+let everything = false;
+function activityPage() {
+	return [h("section", {}, live(() => {
+		const entries = (everything ? [...activity.events, ...activity.checkins] : [...activity.events]).sort((a, b) => b.time - a.time);
+		return [h("div", { class: "row between" }, h("h1", {}, "Activity"), h("button", { type: "button", "data-key": "every", class: everything && "main", "aria-pressed": String(everything),
+			onclick: () => { everything = !everything; refresh(); } }, "Show check-ins")),
+			entries.length ? logList(entries) : h("p", { class: "big", style: "margin-top:16px" }, "Nothing yet. New messages show up here."),
+			h("p", { class: "soft", style: "margin-top:14px" }, "The list starts again when the server restarts.")];
+	}))];
+}
+
+const MHZ = { 100: "864.000", 101: "865.006", 102: "866.014", 103: "867.020", 104: "868.027", 105: "869.034", 200: "903.000", 201: "907.027", 202: "911.054", 203: "915.083", 204: "919.110", 205: "923.138" };
+const LANGUAGES = [[0, "English"], [1, "Nederlands"], [2, "Deutsch"], [4, "Français"], [3, "Norsk"], [5, "Čeština"], [6, "Slovenčina"], [7, "Polski"], [8, "Español"], [9, "Svenska"], [10, "Dansk"], [11, "Eesti"]];
+const ZONES = [["UTC0", "UTC"], ["EST5EDT,M3.2.0,M11.1.0", "Eastern Time"], ["CST6CDT,M3.2.0,M11.1.0", "Central Time"], ["MST7MDT,M3.2.0,M11.1.0", "Mountain Time"], ["MST7", "Arizona, no DST"],
+	["PST8PDT,M3.2.0,M11.1.0", "Pacific Time"], ["AKST9AKDT,M3.2.0,M11.1.0", "Alaska Time"], ["HAW10", "Hawaii Time"], ["GMT+0BST-1,M3.5.0/01:00:00,M10.5.0/02:00:00", "London"],
+	["GMT+0IST-1,M3.5.0/01:00:00,M10.5.0/02:00:00", "Dublin"], ["WET-0WEST-1,M3.5.0/01:00:00,M10.5.0/02:00:00", "Lisbon"], ["CET-1CEST-2,M3.5.0/02:00:00,M10.5.0/03:00:00", "Central European Time"],
+	["EET-2EEST-3,M3.5.0/03:00:00,M10.5.0/04:00:00", "Athens, Helsinki"], ["EET-2EEST,M3.5.0/3,M10.5.0/4", "Kyiv"], ["IST-2IDT,M3.4.4/26,M10.5.0", "Jerusalem"], ["SGT-8", "Singapore"], ["WIB-7", "Jakarta"],
+	["JST-9", "Tokyo"], ["ULAT-8", "Ulaanbaatar"], ["WST-8", "Perth"], ["EST-10", "Brisbane"], ["CST-9:30", "Darwin"], ["ACST-9:30ACDT,M10.1.0,M4.1.0/3", "Adelaide"],
+	["AEST-10AEDT,M10.1.0,M4.1.0/3", "Melbourne, Sydney, Hobart"], ["NZST-12NZDT,M9.5.0,M4.1.0/3", "New Zealand"], ["BRT3", "Sao Paulo"], ["UTC+3", "Argentina"], ["CST+6", "Central America"]];
+
+function settings() {
+	if (!config.alias) return h("p", { class: "big" }, "Loading the settings.");
+	const fields = {};
+	const row = (key, label, help, options) => {
+		const value = String(config[key]);
+		if (options && !options.some(([v]) => String(v) === value)) options = [[value, value], ...options];
+		const control = options ? h("select", { id: "s" + key }, options.map(([v, text]) => h("option", { value: v }, text))) : h("input", { id: "s" + key, maxlength: 60, autocomplete: "off" });
+		control.value = value;
+		fields[key] = control;
+		return h("div", { class: "setting" }, h("label", { for: "s" + key }, label, help && h("small", {}, help)), h("div", { class: "control" }, control));
+	};
+	const save = async e => {
+		e.preventDefault();
+		const changed = Object.fromEntries(Object.entries(fields).filter(([k, f]) => f.value !== String(config[k])).map(([k, f]) => [k, f.value]));
+		if (!Object.keys(changed).length) return toast("Nothing was changed.");
+		if ("subghzchannel" in changed && !await ask("Change the radio channel?", "Every tag loses the radio until it searches for it again, which can take an hour or more.", "Change it")) {
+			fields.subghzchannel.value = config.subghzchannel;
+			return;
+		}
+		if (!await post("save_apcfg", changed)) return;
+		await loadConfig();
+		toast("Saved.");
+		refresh();
+	};
+	const manage = (name, help, action, go, bad) => h("div", { class: "setting" }, h("div", {}, name, h("small", {}, help)),
+		typeof go === "string" ? h("a", { class: "button", href: go, download: "tagDB.json" }, action) : h("button", { type: "button", class: bad && "bad", onclick: go }, action));
+	const restore = async blob => {
+		const reply = await post("restore_db", { file: blob });
+		if (reply) {
+			toast(reply);
+			await loadTags();
+		}
+	};
+	const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
+		if (file.files[0]) await restore(file.files[0]);
+		file.value = "";
+	} });
+	const purge = async () => {
+		const gone = sorted([...tags.values()].filter(quiet));
+		if (!gone.length) return toast("No tag has gone quiet.");
+		if (!await ask(`Remove ${plural(gone.length, "tag")}?`, "These have not checked in for an hour: " + gone.map(title).join(", ") + ". Their names and pictures are deleted from the server.", "Remove them")) return;
+		let n = 0;
+		for (const t of gone) if (await post("tag_cmd", { mac: t.mac, cmd: "del" })) n++;
+		await loadTags();
+		toast(plural(n, "tag") + " removed.");
+	};
+	const yes = [[1, "On"], [0, "Off"]];
+	return h("section", { class: "settings" }, h("h1", {}, "Settings"),
+		h("form", { class: "list", style: "margin-top:20px", onsubmit: save },
+			row("alias", "Server name"),
+			row("subghzchannel", "Radio channel", "Use only channels allowed in your country", [[0, "Off"], ...Object.entries(MHZ).map(([c, f]) => [c, `${c}: ${f} MHz (${c < 200 ? "Europe" : "US"})`])]),
+			row("preview", "Tag pictures", "Show what each tag displays on these pages", [[1, "Show"], [0, "Hide"]]),
+			row("lowbatt", "Low battery warning", "Lists a tag under Needs a look below this", [2200, 2300, 2400, 2500, 2600].map(v => [v, (v / 1000).toFixed(1) + " V"])),
+			h("details", {}, h("summary", {}, "Settings this server only stores"),
+				h("p", { class: "soft" }, "They are kept for programs that read them, such as Home Assistant. They change nothing on your tags, because the pictures come from elsewhere."),
+				row("language", "Content language", "", LANGUAGES), row("timezone", "Time zone", "", ZONES), row("showtimestamp", "Time on pictures", "", yes)),
+			h("div", {}, h("button", { class: "main" }, "Save settings"))),
+		h("h2", {}, "Tag list and server"),
+		h("div", { style: "margin-top:10px;border-top:2px solid var(--ink)" },
+			manage("Save the tag list", "Downloads tagDB.json with all names, rooms and addresses", "Download", "backup_db"),
+			manage("Restore from a file", "Adds the tags from a saved tagDB.json", "Choose file", () => file.click()), file,
+			manage("Restore from this browser", "Uses the copy this browser made when you last edited a tag", "Restore", async () => {
+				const saved = load("tagDB", null);
+				if (!saved || !Object.keys(saved).length) return toast("This browser has no saved copy.");
+				if (await ask("Restore the saved tag list?", `It holds ${plural(Object.keys(saved).length, "tag")}. Names in it replace the current ones.`, "Restore"))
+					await restore(new Blob([JSON.stringify(Object.values(saved).map(t => [t]))], { type: "application/json" }));
+			}),
+			manage("Remove inactive tags", "Deletes the tags that have gone quiet. Tags not seen yet stay.", "Remove", purge, true),
+			manage("Restart the server", "Takes a few seconds. Tags and pictures stay.", "Restart", async () => {
+				if (await ask("Restart the server?", "The page reconnects by itself.", "Restart") && await post("reboot", {})) toast("Restarting.");
+			})),
+		h("details", { style: "margin-top:26px" }, h("summary", {}, "What only an ESP32 access point has"),
+			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: 2.4 GHz channel, Bluetooth, data rate, status light and screen brightness, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
+		h("p", { style: "margin-top:26px" }, h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink", rel: "noreferrer" }, "OpenEPaperLink on GitHub"), " and ", h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", rel: "noreferrer" }, "the wiki")));
+}
+
+// --- getting around -------------------------------------------------------------------------------
+
+let shown = "";
+function route(force) {
+	const hash = location.hash.slice(1) || "home";
+	if (hash === shown && force !== true) return;
+	const moved = hash !== shown;
+	shown = hash;
+	closeMenu();
+	parts = [];
+	const [page, mac] = hash.split("/");
+	const draw = { home, tags: tagsPage, tag: () => tagPage(mac), radio, activity: activityPage, settings }[page] || home;
+	main.replaceChildren(...[draw()].flat(9).filter(Boolean));
+	refresh();
+	if (moved) scrollTo(0, 0);
+	if (page === "home" || page === "activity" || page === "radio") loadExtras();
+}
+addEventListener("hashchange", route);
+
+$("#layout").onclick = () => {
+	document.cookie = "layout=classic; path=/; max-age=31536000; samesite=lax";
+	location.href = "/";
+};
+
+// the classic page keeps its choice in the same place, as plain text
+const prefers = matchMedia("(prefers-color-scheme: dark)");
+function theme(choice) {
+	let saved = choice;
+	try { choice ? localStorage.setItem("theme", choice) : saved = localStorage.getItem("theme"); } catch { /* not kept */ }
+	const dark = saved ? saved === "dark" : prefers.matches;
+	document.documentElement.classList.toggle("dark", dark);
+	$("#theme").textContent = dark ? "Light" : "Dark";
+	$("#theme").setAttribute("aria-label", dark ? "Use light colors" : "Use dark colors");
+}
+$("#theme").onclick = () => theme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+prefers.onchange = () => theme();
+theme();
+
+// --- the server -----------------------------------------------------------------------------------
+
+async function loadTags() {
+	const first = !loaded;
+	const all = (await getJson("get_db")).tags;
+	tags.clear();
+	for (const t of all) tags.set(t.mac, t);
+	loaded = true;
+	first && shown.startsWith("tag/") ? route(true) : refresh();
+}
+async function loadConfig() {
+	const first = !config.alias;
+	config = await getJson("get_ap_config");
+	if (first && shown === "settings") route(true);
+}
+let extras = 0;
+async function loadExtras() {
+	extras = Date.now();
+	try {
+		[activity, info] = await Promise.all([getJson("activity"), getJson("sysinfo")]);
+		refresh();
+	} catch { /* the header says that the server is gone */ }
+}
+
+function connect() {
+	const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+	ws.onopen = async () => {
+		connected = true;
+		try {
+			await Promise.all([loadTags(), loadConfig(), loadExtras()]);
+			refresh();
+		} catch { ws.close(); }
+	};
+	ws.onmessage = event => {
+		const message = JSON.parse(event.data);
+		for (const t of message.tags || []) tags.set(t.mac, t);
+		if (message.sys) {
+			sys = message.sys;
+			offset = sys.currtime - Date.now() / 1000;
+			if (loaded && sys.recordcount !== tags.size) loadTags().catch(() => {});  // changed in another window
+		}
+		if (message.errMsg) toast(message.errMsg === "REBOOTING" ? "The server is restarting." : message.errMsg);
+		if (/^(home|activity|radio)$/.test(shown) && Date.now() - extras > 4000) loadExtras();
+		soon();
+	};
+	ws.onclose = () => {
+		connected = false;
+		soon();
+		setTimeout(connect, 3000);
+	};
+}
+
+route();
+connect();

@@ -308,6 +308,80 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("save_apcfg", subghzchannel="204"))[0], 200)
         await self.until(lambda: self.radios[0].channel == 204)
 
+    async def get(self, path, **kw):
+        async with self.http.get(f"http://{self.host}/{path}", **kw) as r:
+            return r.status, await r.read()
+
+    async def test_layout_choice(self):
+        self.assertIn(b"modern.js", (await self.get(""))[1])
+        self.assertIn(b"modern.js", (await self.get("", headers={"Cookie": "layout=modern"}))[1])
+        classic = (await self.get("", headers={"Cookie": "layout=classic"}))[1]
+        self.assertIn(b"usb-server.js", classic)
+        self.assertNotIn(b"modern.js", classic)
+
+    async def test_picture_on_the_tag_stays_while_a_new_one_waits(self):
+        self.store.add(A, "Kitchen")
+        self.store.set_picture(A, self.png(picture("red")))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        first = (await self.get(f"shown/{A}.png"))[1]
+        self.assertEqual(first, (await self.get(f"picture/{A}.png"))[1])
+        self.radios[0].tags = []  # the tag is out of reach
+        await asyncio.sleep(0.1)
+        self.store.set_picture(A, self.png(picture("black")))
+        self.store.command(A, "refresh")
+        tag = self.store.record(A)
+        self.assertEqual((tag["pending"], tag["hash"].startswith(tag["shown"])), (1, False))
+        self.store.command(A, "clear")
+        self.assertNotEqual(self.store.record(A)["shown"], self.store.record(A)["hash"][:16])
+        self.assertEqual((await self.get(f"shown/{A}.png"))[1], first)
+        self.assertNotEqual((await self.get(f"picture/{A}.png"))[1], first)
+        self.assertEqual((await self.get(f"shown/{B}.png"))[0], 404)
+        self.store.remove(A)
+        self.assertEqual((await self.get(f"shown/{A}.png"))[0], 404)
+
+    async def test_tag_list_from_before_rooms(self):
+        """An installed server's data: no room, and nothing that says what the tag shows."""
+        self.store.add(A, "Kitchen")
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        await self.halt()
+        del self.store.tags[A]["shown"]
+        self.store.save()
+        self.store.shown_path(A).unlink()
+        again = store_module.Store(self.store.folder)
+        tag = again.record(A)
+        self.assertEqual((tag["room"], tag["pending"], tag["shown"]), ("", 0, tag["hash"][:16]))
+        self.assertTrue(again.shown_path(A).exists())
+        await self.start()
+
+    async def test_rooms(self):
+        self.assertEqual((await self.post("add_tag", mac=A, alias="Fridge", room="<i>Kitchen"))[0], 200)
+        self.assertEqual(self.store.record(A)["room"], "iKitchen")
+        await self.post("save_cfg", mac=A, contentmode="0", alias="Fridge")  # the classic page sends no room
+        self.assertEqual(self.store.record(A)["room"], "iKitchen")
+        await self.post("save_cfg", mac=A, contentmode="0", alias="Fridge", room="Garage")
+        saved = (await self.get("backup_db"))[1]
+        self.store.remove(A)
+        self.assertEqual(self.store.import_tags(saved), (1, 0))
+        self.assertEqual(self.store.record(A)["room"], "Garage")
+
+    async def test_activity(self):
+        self.store.add(A, "Kitchen")
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["pending"] == 0)
+        await asyncio.sleep(0.1)
+        log = json.loads((await self.get("activity"))[1])
+        texts = [e["text"] for e in log["events"]]
+        for text in ("Kitchen was added", "Kitchen is showing its new picture"):
+            self.assertIn(text, texts)
+        self.assertTrue(log["checkins"])
+        self.server.known[A]["lastseen"] = 1
+        self.server._note_quiet()
+        self.server._note_quiet()
+        self.assertEqual([e["text"] for e in self.server.events].count("Kitchen has not checked in for an hour"), 1)
+        await self.post("tag_cmd", mac=A, cmd="del")
+        self.assertEqual(self.server.events[-1]["text"], "Kitchen was removed")
+
 
 if __name__ == "__main__":
     unittest.main()
