@@ -81,9 +81,11 @@ class RadioService(threading.Thread):
                 if event:
                     self._event(radio, *event)
                 if time.monotonic() - saved > SAVE_S:
-                    self._save()
+                    self.store.history.online(time.monotonic() - saved)
                     saved = time.monotonic()
+                    self._save()
         finally:
+            self.store.history.online(time.monotonic() - saved)
             if self.stopping.is_set():
                 try:
                     radio.allow_only([])
@@ -92,6 +94,7 @@ class RadioService(threading.Thread):
                     pass
 
     def _save(self) -> None:
+        self.store.history.flush()
         if self.store.unsaved:
             try:
                 self.store.save()

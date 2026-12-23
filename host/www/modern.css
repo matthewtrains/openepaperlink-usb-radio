@@ -1,6 +1,6 @@
 /* The modern layout of the USB radio server */
-:root { color-scheme: light; --bg: #dfe2de; --card: #f5f6f3; --ink: #171918; --soft: #4b504c; --line: #b9beb8; --rail: #212422; --shell: #fff; --red: #a8120c; }
-:root.dark { color-scheme: dark; --bg: #1b1d1c; --card: #282b29; --ink: #f1f2ef; --soft: #b3b7b2; --line: #434744; --rail: #0c0d0c; --shell: #c9ccc7; --red: #ff8078; }
+:root { color-scheme: light; --bg: #dfe2de; --card: #f5f6f3; --ink: #171918; --soft: #4b504c; --line: #b9beb8; --rail: #212422; --shell: #fff; --red: #a8120c; --data: #1f5fbf; }
+:root.dark { color-scheme: dark; --bg: #1b1d1c; --card: #282b29; --ink: #f1f2ef; --soft: #b3b7b2; --line: #434744; --rail: #0c0d0c; --shell: #c9ccc7; --red: #ff8078; --data: #5590ee; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 Archivo, "Arial Narrow", Arial, sans-serif; overflow-wrap: anywhere; }
@@ -12,7 +12,7 @@ button, input, select { font: inherit; color: inherit; }
 button, .button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
 button:hover, .button:hover { border-color: var(--ink); }
 button:disabled { opacity: 0.5; cursor: default; }
-input:not([type=file]), select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--soft); border-radius: 6px; background: var(--card); }
+input:not([type=file], [type=checkbox]), select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--soft); border-radius: 6px; background: var(--card); }
 :is(a, button, input, select, summary):focus-visible { outline: 3px solid #2f6fdb; outline-offset: 2px; }
 summary { min-height: 44px; padding-top: 10px; font-weight: 700; cursor: pointer; }
 label { font-weight: 600; }
@@ -93,6 +93,8 @@ main { display: flex; flex-direction: column; gap: 36px; max-width: 1240px; marg
 .filters > * { flex: 1 1 150px; min-width: 0; }
 .filters > :first-child { flex: 2 1 240px; }
 .filters label { font-size: 14px; }
+.check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 14px; align-items: end; margin-top: 10px; padding-top: 14px; border-top: 2px solid var(--ink); }
 .fields > .row, .fields > p { grid-column: 1 / -1; }
 .tagpage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 48px; }
@@ -100,6 +102,29 @@ main { display: flex; flex-direction: column; gap: 36px; max-width: 1240px; marg
 .tagpage > :last-child { flex: 2 1 300px; min-width: 0; }
 .tagpage h2, .settings h2 { margin-top: 30px; }
 .shell { padding: 12px; border-radius: 14px; background: var(--shell); }
+.history { margin-top: 10px; padding-top: 12px; border-top: 2px solid var(--ink); }
+.history.loading { opacity: 0.6; }
+.plots { touch-action: pan-y; }
+.plots figure { margin: 0 0 8px; }
+.plots figcaption { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.plots svg { display: block; }
+.plots text { fill: var(--soft); font-size: 12px; }
+.plots .grid { stroke: var(--line); }
+.plots .cross { stroke: var(--ink); }
+.plots .limit { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.plots .curve { fill: none; stroke: var(--data); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plots :is(.dot, .bar) { fill: var(--data); }
+.plots .end { stroke: var(--bg); stroke-width: 2; }
+.plots .band { fill: var(--data); opacity: 0.18; }
+.plots .off { fill: var(--line); opacity: 0.6; }
+.plots .miss { fill: var(--red); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.key { display: inline-block; width: 14px; height: 10px; margin-right: 7px; background: var(--line); }
+.key.miss { background: var(--red); }
+.readout { min-height: 1.5em; margin: 6px 0; font-weight: 600; }
+.scroll { max-height: 360px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .composer { max-width: 420px; margin-top: 14px; }
 .settings { max-width: 860px; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 11px 0; border-bottom: 1px solid var(--line); }

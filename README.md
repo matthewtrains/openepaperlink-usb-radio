@@ -22,6 +22,8 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 - **Overhauled web page:** a new modern layout, and the default. It groups tags by room, edits them, sends text,
   pictures or drawings, and lists recent activity. It clearly marks tags with an update waiting, and shows what is
   on a tag next to what is waiting. A button switches to OpenEPaperLink's original page and back.
+- **Health history:** charts of the signal, battery and check-ins of each tag, for a day up to a year, with a rough battery
+  forecast after two weeks. They also show when the radio was off and when a tag was missed.
 - **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
 - **Commands:** reboot, scan, reset, refresh and clear.
 - **Old tag list:** restore the old access point's `tagDB.json` on the settings page (addresses and names).

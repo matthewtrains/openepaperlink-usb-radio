@@ -1,7 +1,7 @@
 "use strict";
 // The modern layout of the USB radio server. It uses the same addresses as OpenEPaperLink's own page.
 
-const QUIET_S = 3600, W = 296, H = 128;
+const QUIET_S = 3600, SILENT_S = 86400, W = 296, H = 128;
 const $ = s => document.querySelector(s);
 const main = $("main");
 const tags = new Map();
@@ -93,6 +93,7 @@ const newest = t => t.hash.slice(0, 16);
 const hasPicture = t => !/^0*$/.test(t.hash);
 const unseen = t => !t.lastseen;
 const quiet = t => !!t.lastseen && now() - t.lastseen > QUIET_S;
+const silent = t => now() - t.lastseen > SILENT_S;  // also when never heard
 const volts = t => t.batteryMv && t.batteryMv !== 1337 ? t.batteryMv : 0;
 const lowBattery = t => volts(t) > 0 && volts(t) < (config.lowbatt || 2400);
 const weak = t => !unseen(t) && !quiet(t) && t.RSSI < -85;
@@ -177,7 +178,7 @@ function header() {
 // --- pages -----------------------------------------------------------------------------------------
 
 const list = load("modernlist", {});
-const view = { filter: "all", group: list.group || "room", sort: list.sort || "name", query: "" };
+const view = { filter: "all", group: list.group || "room", sort: list.sort || "name", hide: list.hide === true, query: "" };
 function showTags(filter) {
 	view.filter = filter;
 	view.query = "";
@@ -270,7 +271,7 @@ function tagsPage() {
 	const choices = o => Object.entries(o).map(([k, [text]]) => [k, text]);
 	const set = key => value => {
 		view[key] = value;
-		keep("modernlist", { group: view.group, sort: view.sort });
+		keep("modernlist", { group: view.group, sort: view.sort, hide: view.hide });
 		refresh();
 	};
 	const form = h("form", { class: "fields", hidden: true, onsubmit: async e => {
@@ -292,24 +293,29 @@ function tagsPage() {
 			const mac = e.target.value.trim().toUpperCase().padStart(16, "0");
 			if (e.key === "Enter" && tags.has(mac)) location.hash = "tag/" + mac;
 		} });
+	const hide = h("input", { type: "checkbox", onchange: e => set("hide")(e.target.checked) });
+	hide.checked = view.hide;
 	return [h("section", {},
 		h("div", { class: "row between" }, h("h1", {}, "Tags"), h("button", { type: "button", class: "main", onclick: () => { form.hidden = !form.hidden; if (!form.hidden) $("#newmac").focus(); } }, "Add tag")),
 		form,
 		h("div", { class: "filters" }, search, select("filter", "Show", choices(FILTERS), view.filter, set("filter")),
-			select("group", "Group by", choices(GROUPS), view.group, set("group")), select("sort", "Sort by", choices(SORTS), view.sort, set("sort")))),
+			select("group", "Group by", choices(GROUPS), view.group, set("group")), select("sort", "Sort by", choices(SORTS), view.sort, set("sort"))),
+		h("label", { class: "check" }, hide, "Hide tags not heard in the last day")),
 	live(() => {
 		if (!loaded) return h("p", { class: "big" }, "Loading the tags.");
 		const q = view.query.trim().toLowerCase();
-		const found = sorted([...tags.values()].filter(t => FILTERS[view.filter][1](t) && `${t.alias} ${t.room} ${t.mac}`.toLowerCase().includes(q))).sort(SORTS[view.sort][1]);
-		if (!found.length) return h("p", { class: "big" }, tags.size ? "No tag matches. Clear the search or choose All tags." : "No tags yet. Add one with the button above.");
+		const matches = sorted([...tags.values()].filter(t => FILTERS[view.filter][1](t) && `${t.alias} ${t.room} ${t.mac}`.toLowerCase().includes(q))).sort(SORTS[view.sort][1]);
+		const found = matches.filter(t => !view.hide || !silent(t)), hidden = matches.length - found.length;
+		const note = hidden > 0 && h("p", { class: "soft" }, `${plural(hidden, "tag is", "tags are")} hidden: not heard in the last day.`);
+		if (!found.length) return note || h("p", { class: "big" }, tags.size ? "No tag matches. Clear the search or choose All tags." : "No tags yet. Add one with the button above.");
 		const groups = new Map();
 		for (const t of found) {
 			const g = view.group === "room" && !rooms().length ? "All tags" : GROUPS[view.group][1](t);
 			groups.set(g, [...groups.get(g) || [], t]);
 		}
 		const last = "No room";
-		return [...groups].sort(([a], [b]) => (a === last) - (b === last) || a.localeCompare(b, undefined, { numeric: true }))
-			.map(([name, members]) => h("section", {}, h("h2", {}, name), h("div", { class: "shelf" }, members.map(t => slot(t)))));
+		return [note, ...[...groups].sort(([a], [b]) => (a === last) - (b === last) || a.localeCompare(b, undefined, { numeric: true }))
+			.map(([name, members]) => h("section", {}, h("h2", {}, name), h("div", { class: "shelf" }, members.map(t => slot(t)))))];
 	})];
 }
 
@@ -463,6 +469,172 @@ function composer(mac) {
 			})()), h("button", { type: "button", onclick: clear }, "Start over")));
 }
 
+// --- health history --------------------------------------------------------------------------------
+
+const RANGES = [[1, "24 hours"], [7, "7 days"], [30, "30 days"], [365, "1 year"]];
+function shape(name, props = {}, text) {
+	const e = document.createElementNS("http://www.w3.org/2000/svg", name);
+	for (const [k, v] of Object.entries(props)) e.setAttribute(k, v);
+	if (text !== undefined) e.textContent = text;
+	return e;
+}
+const volt = mv => (mv / 1000).toFixed(2) + " V";
+function batteryText(b, low) {
+	const days = b.days;
+	return { low: `It is below the low mark of ${volt(low)}.`, steady: "It is holding steady.",
+		learning: `The forecast needs about ${plural(days, "more day")} of readings.`,
+		falling: days > 730 ? "It should last more than 2 years." : `At this pace it is low in about ${days < 60 ? plural(days, "day") : plural(Math.round(days / 30), "month")}. This is a rough estimate.` }[b.state] || "The tag has not reported it yet.";
+}
+
+function healthHistory(mac) {
+	let days = load("historydays", 7), data = null, text = "", at = -1;
+	if (!RANGES.some(([d]) => d === days)) days = 7;
+	const readout = h("p", { class: "readout", "aria-live": "polite" }), body = h("div", { class: "history" }), rows = h("div", { class: "scroll" });
+	const buttons = h("div", { class: "row", role: "group", "aria-label": "Time shown" }, RANGES.map(([d, name]) => h("button", { type: "button", onclick: () => { days = d; keep("historydays", d); at = -1; get(); } }, name)));
+	const section = h("section", {}, h("div", { class: "row between" }, h("h2", {}, "Health history"), buttons), body, readout,
+		h("details", {}, h("summary", {}, "Show as a table"), rows));
+	const when = t => {
+		const d = new Date(t * 1000), day = d.toLocaleDateString([], { month: "short", day: "numeric" });
+		return data.step >= 86400 ? day : day + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+	};
+	const per = () => data.step === 3600 ? "per hour" : data.step === 86400 ? "per day" : "per 6 hours";
+	const slots = () => {
+		const known = new Map(data.points.map(p => [p.t, p])), on = new Map(data.radio), out = [];
+		const began = data.radio.length ? data.radio[0][0] : Infinity, first = data.points.length ? data.points[0].t : Infinity;
+		for (let t = data.start; t < data.end; t += data.step) {
+			const length = Math.min(data.step, now() - t), up = (on.get(t) || 0) / Math.max(1, length), p = known.get(t);
+			const settled = t > began && length === data.step;
+			out.push({ t, p, off: settled && up < 0.5, missed: settled && up >= 0.9 && !p?.n && t > first });
+		}
+		return out;
+	};
+	const describe = s => {
+		const parts = [when(s.t)];
+		if (s.p) parts.push(`signal ${s.p.rssi} dBm (${s.p.min} to ${s.p.max})`, s.p.mv ? "battery " + volt(s.p.mv) : "no battery reading", plural(s.p.n, "check-in"));
+		else parts.push(s.off ? "the radio was off" : s.missed ? "not heard, although the radio was on" : "nothing recorded");
+		return parts.join(" · ");
+	};
+	const draw = () => {
+		for (const [i, b] of [...buttons.children].entries()) {
+			b.classList.toggle("main", RANGES[i][0] === days);
+			b.setAttribute("aria-pressed", String(RANGES[i][0] === days));
+		}
+		if (!data) return;
+		if (!data.points.length) {
+			body.replaceChildren(h("p", { class: "soft" }, "Nothing recorded for this time yet. It fills in as the tag checks in."));
+			readout.textContent = "";
+			rows.replaceChildren();
+			return;
+		}
+		const list = slots(), low = config.lowbatt || 2400, left = 46, wide = Math.max(260, body.clientWidth), W = wide - left - 12, high = 96;
+		const x = i => left + (i + 0.5) * W / list.length, band = W / list.length;
+		const mvs = data.points.map(p => p.mv).filter(Boolean), last = data.points[data.points.length - 1], lastMv = mvs[mvs.length - 1];
+		const lines = [];
+		const chart = (name, note, bottom, top, ticks, unit, paint) => {
+			const y = v => 8 + (top - v) * (high - 8) / (top - bottom);
+			const svg = shape("svg", { width: wide, height: high + 8, role: "img", "aria-label": `${name}. ${note}` });
+			list.forEach((s, i) => s.off && svg.append(shape("rect", { x: x(i) - band / 2, y: 8, width: band + 0.5, height: high - 8, class: "off" })));
+			for (const v of ticks) svg.append(shape("line", { x1: left, x2: left + W, y1: y(v), y2: y(v), class: "grid" }), shape("text", { x: left - 7, y: y(v) + 4, "text-anchor": "end" }, unit(v)));
+			paint(svg, y);
+			const cross = shape("line", { y1: 8, y2: high, class: "cross", visibility: "hidden" });
+			svg.append(cross);
+			lines.push(cross);
+			return h("figure", {}, h("figcaption", {}, h("b", {}, name), h("span", { class: "soft" }, note)), svg);
+		};
+		const curve = (svg, y, value) => {
+			const runs = [];
+			list.forEach((s, i) => {
+				const v = s.p && value(s.p);
+				if (v === null || v === undefined) return;
+				const run = runs[runs.length - 1];
+				run && run[run.length - 1][2] === i - 1 ? run.push([x(i), y(v), i]) : runs.push([[x(i), y(v), i]]);
+			});
+			for (const run of runs) run.length > 1 ? svg.append(shape("polyline", { points: run.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "), class: "curve" }))
+				: svg.append(shape("circle", { cx: run[0][0], cy: run[0][1], r: 2.5, class: "dot" }));
+			const end = runs[runs.length - 1]?.slice(-1)[0];
+			if (end) svg.append(shape("circle", { cx: end[0], cy: end[1], r: 4, class: "dot end" }));
+		};
+		const strongest = Math.max(...data.points.map(p => p.max)) > -40 ? -20 : -40;
+		const signal = chart("Signal", `Latest average: ${Math.round(last.rssi)} dBm. The pale band runs from weakest to strongest.`, -100, strongest, strongest === -20 ? [-100, -60, -20] : [-100, -80, -60, -40], v => v, (svg, y) => {
+			const clip = v => Math.max(-100, Math.min(strongest, v));
+			list.forEach((s, i) => s.p && svg.append(shape("rect", { x: x(i) - band / 2, y: y(clip(s.p.max)), width: band + 0.2, height: Math.max(1, y(clip(s.p.min)) - y(clip(s.p.max))), class: "band" })));
+			curve(svg, y, p => clip(p.rssi));
+		});
+		const lowest = Math.floor(Math.min(low - 50, ...mvs) / 100) * 100, highest = Math.max(lowest + 200, Math.ceil((Math.max(low, ...mvs) + 20) / 100) * 100);
+		const battery = chart("Battery", (lastMv ? `Latest: ${volt(lastMv)}. ` : "") + batteryText(data.battery, low), lowest, highest, [lowest, (lowest + highest) / 2, highest], volt, (svg, y) => {
+			svg.append(shape("line", { x1: left, x2: left + W, y1: y(low), y2: y(low), class: "limit" }), shape("text", { x: left + 4, y: y(low) - 4 }, "Low: " + volt(low)));
+			curve(svg, y, p => p.mv);
+		});
+		const most = Math.max(4, ...data.points.map(p => p.n)), unit = 10 ** Math.floor(Math.log10(most)), top = [1, 2, 4, 6, 8, 10].map(k => k * unit).find(v => v >= most);
+		const checkins = chart("Check-ins " + per(), data.possible ? `Heard in ${data.heard} of the ${plural(data.possible, "full hour")} the radio was on.` : "The first full hour is not over yet.", 0, top, [0, top / 2, top], v => v.toLocaleString(), (svg, y) => {
+			const thick = Math.max(1, Math.min(24, band - 2));
+			list.forEach((s, i) => {
+				if (s.p?.n) svg.append(shape("path", { d: (() => {
+					const r = Math.min(3, thick / 2, high - y(s.p.n)), l = x(i) - thick / 2, t = y(s.p.n);
+					return `M${l},${high}V${t + r}Q${l},${t} ${l + r},${t}H${l + thick - r}Q${l + thick},${t} ${l + thick},${t + r}V${high}Z`;
+				})(), class: "bar" }));
+				else if (s.missed) svg.append(shape("rect", { x: x(i) - thick / 2, y: high - 5, width: thick, height: 5, class: "miss" }));
+			});
+		});
+		const axis = shape("svg", { width: wide, height: 18, "aria-hidden": "true" });
+		let free = left;
+		list.forEach((s, i) => {
+			const d = new Date(s.t * 1000), hour = d.getHours(), span = data.step / 3600;
+			const label = days === 1 ? hour % 6 === 0 && d.toLocaleTimeString([], { hour: "numeric" }) : days === 7 ? hour === 0 && d.toLocaleDateString([], { weekday: "short", day: "numeric" })
+				: days === 30 ? hour < span && d.getDate() % 5 === 1 && d.toLocaleDateString([], { month: "short", day: "numeric" }) : d.getDate() === 1 && d.toLocaleDateString([], { month: "short" });
+			if (!label || x(i) < free || x(i) > wide - 30) return;
+			axis.append(shape("text", { x: x(i), y: 13, "text-anchor": "middle" }, label));
+			free = x(i) + 58;
+		});
+		const plots = h("div", { class: "plots", tabindex: "0", role: "application", "aria-label": "Charts. Use the left and right arrow keys to read the values." }, signal, battery, checkins, axis);
+		const legend = [list.some(s => s.off) && h("span", {}, h("i", { class: "key off" }), "Radio off"), list.some(s => s.missed) && h("span", {}, h("i", { class: "key miss" }), "Radio on, tag not heard")].filter(Boolean);
+		const point = i => {
+			at = i;
+			for (const c of lines) {
+				c.setAttribute("visibility", i < 0 ? "hidden" : "visible");
+				if (i >= 0) for (const k of ["x1", "x2"]) c.setAttribute(k, x(i));
+			}
+			readout.textContent = i < 0 ? "Point at the charts to read the values." : describe(list[i]);
+		};
+		plots.onpointermove = plots.onpointerdown = e => point(Math.max(0, Math.min(list.length - 1, Math.floor((e.clientX - plots.getBoundingClientRect().left - left) / band))));
+		plots.onpointerleave = e => { if (e.pointerType === "mouse") point(-1); };
+		plots.onkeydown = e => {
+			const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+			if (!step) return;
+			e.preventDefault();
+			point(at < 0 ? list.length - 1 : Math.max(0, Math.min(list.length - 1, at + step)));
+		};
+		const focused = body.contains(document.activeElement);
+		body.replaceChildren(plots, ...(legend.length ? [h("p", { class: "legend soft" }, legend)] : []));
+		if (focused) plots.focus({ preventScroll: true });
+		point(Math.min(at, list.length - 1));
+		rows.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, ["From", "Signal", "Weakest", "Strongest", "Battery", "Check-ins"].map(c => h("th", { scope: "col" }, c)))),
+			h("tbody", {}, list.filter(s => s.p || s.off || s.missed).reverse().map(s => h("tr", {}, h("td", {}, when(s.t)),
+				s.p ? [s.p.rssi + " dBm", s.p.min + " dBm", s.p.max + " dBm", s.p.mv ? volt(s.p.mv) : "", s.p.n].map(v => h("td", {}, v)) : h("td", { colspan: 5 }, s.off ? "Radio off" : "Not heard"))))));
+	};
+	const get = async () => {
+		const wanted = days;
+		draw();
+		body.classList.add("loading");
+		try {
+			const fresh = await getJson(`history/${mac}?days=${wanted}`);
+			if (wanted !== days) return;
+			const same = JSON.stringify(fresh);
+			data = fresh;
+			if (same !== text) draw();
+			text = same;
+		} catch {
+			if (!data) body.replaceChildren(h("p", { class: "soft" }, "The history could not be loaded."));
+		}
+		body.classList.remove("loading");
+	};
+	let width = 0;
+	new ResizeObserver(() => { if (body.clientWidth !== width) { width = body.clientWidth; draw(); } }).observe(section);
+	const timer = setInterval(() => section.isConnected ? get() : clearInterval(timer), 60000);
+	get();
+	return section;
+}
+
 let side = "now";
 function tagPage(mac) {
 	const t = tags.get(mac);
@@ -503,7 +675,7 @@ function tagPage(mac) {
 		}), h("div", { class: "row", style: "margin-top:20px" }, ACTIONS.map(([name, go]) => h("button", { type: "button", onclick: () => go(mac) }, name)),
 			h("button", { type: "button", onclick: async () => {
 				if (await ask("Reset this tag's own settings?", "The tag goes back to its firmware's default settings. Its name and picture on the server stay.", "Reset")) command(mac, "reset", "Reset waiting." + NEXT);
-			} }, "Reset tag settings"), h("button", { type: "button", class: "bad", onclick: () => removeTag(mac) }, "Remove tag"))))];
+			} }, "Reset tag settings"), h("button", { type: "button", class: "bad", onclick: () => removeTag(mac) }, "Remove tag")))), healthHistory(mac)];
 }
 
 // --- radio, activity, settings -----------------------------------------------------------------------

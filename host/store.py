@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 import tagimage
 import v2link as v2
+from history import History
 
 CHROMA29 = 0x82
 MAX_PIXELS = 50_000_000
@@ -84,6 +85,7 @@ class Store:
         self.commands: dict[str, Offer] = {}
         self.tags: dict[str, dict] = self._load("tags.json")
         self.config: dict = self._load("config.json")
+        self.history = History(self.folder / "history.db")
         for mac, tag in self.tags.items():
             if self.image_path(mac).exists():
                 self._encode(mac)
@@ -159,6 +161,7 @@ class Store:
             self.image_path(mac).unlink(missing_ok=True)
             self.shown_path(mac).unlink(missing_ok=True)
             self.save()
+        self.history.forget(mac)
         self.changed.set()
 
     def set_picture(self, mac: str, picture: bytes, dither: bool = True, mode: int = CONTENT_IMAGE) -> None:
@@ -248,6 +251,7 @@ class Store:
                     self.changed.set()
                 tag.update(full)
             self.unsaved = True
+        self.history.checkin(mac, rssi, full["battery_mv"] if full else None)
         self.notify(mac)
 
     def delivered(self, mac: str, version: bytes) -> bool:

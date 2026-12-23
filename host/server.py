@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
+import history
 import oepl_usb
 from radioservice import RadioService
 from store import COMMANDS, CONTENT_IMAGE, Store, clean_mac, clean_name
@@ -213,6 +214,13 @@ class Server:
     async def activity(self, _request) -> web.Response:
         return web.json_response({"events": list(self.events), "checkins": list(self.checkins)})
 
+    async def tag_history(self, request: web.Request) -> web.Response:
+        mac, days = request.match_info["mac"], int(request.query.get("days", 7))
+        if days not in history.STEPS or mac not in self.store.tags:
+            raise ValueError("no such history")
+        return web.json_response(await asyncio.to_thread(
+            self.store.history.report, mac, days, self.config()["lowbatt"]))
+
     async def tag_type(self, request: web.Request) -> web.Response:
         if request.match_info["type"].upper() != "82":
             return web.Response(status=404)
@@ -334,6 +342,7 @@ class Server:
             web.get("/", index), web.get("/ws", self.websocket), web.get("/get_db", self.get_db),
             web.get("/current/{mac:[0-9A-F]{16}}.raw", self.image), web.get("/tagtypes/{type}.json", self.tag_type),
             web.get("/{which:picture|shown}/{mac:[0-9A-F]{16}}.png", self.picture), web.get("/activity", self.activity),
+            web.get("/history/{mac:[0-9A-F]{16}}", self.tag_history),
             web.get("/get_ap_config", self.get_config), web.get("/sysinfo", self.sysinfo),
             web.get("/get_wifi_config", self.wifi_config), web.get("/backup_db", self.backup),
             web.post("/add_tag", self.add_tag), web.post("/restore_db", self.restore),
@@ -381,6 +390,7 @@ async def run(args) -> None:
         await asyncio.to_thread(radio.stop)
     await runner.cleanup()
     store.save()
+    store.history.close()
 
 
 def main() -> None:

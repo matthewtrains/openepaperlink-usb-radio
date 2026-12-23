@@ -5,6 +5,7 @@ import asyncio
 import io
 import json
 import logging
+import pathlib
 import struct
 import tempfile
 import time
@@ -15,6 +16,7 @@ from aiohttp import web
 from oepl import OEPLClient, TagCommand
 from PIL import Image
 
+import history
 import radioservice
 import server
 import store as store_module
@@ -147,6 +149,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(self.service.stop)
         await self.runner.cleanup()
         self.store.save()
+        self.store.history.close()
 
     async def asyncTearDown(self):
         await self.halt()
@@ -352,6 +355,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         tag = again.record(A)
         self.assertEqual((tag["room"], tag["pending"], tag["shown"]), ("", 0, tag["hash"][:16]))
         self.assertTrue(again.shown_path(A).exists())
+        again.history.close()
         await self.start()
 
     async def test_rooms(self):
@@ -381,6 +385,90 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e["text"] for e in self.server.events].count("Kitchen has not checked in for an hour"), 1)
         await self.post("tag_cmd", mac=A, cmd="del")
         self.assertEqual(self.server.events[-1]["text"], "Kitchen was removed")
+
+    async def test_history(self):
+        self.store.add(A, "Kitchen")
+        await self.until(lambda: self.store.record(A)["lastseen"])
+        for days, step in ((1, 3600), (7, 3600), (30, 21600), (365, 86400)):
+            status, text = await self.get(f"history/{A}?days={days}")
+            report = json.loads(text)
+            self.assertEqual((status, report["step"], (report["end"] - report["start"]) // step), (200, step, days * 86400 // step))
+            self.assertEqual([(p["n"], p["rssi"], p["mv"]) for p in report["points"]], [(1, -55, 2950)])  # repeats count once
+        self.assertEqual((await self.get(f"history/{A}?days=3"))[0], 400)
+        self.assertEqual((await self.get(f"history/{B}"))[0], 400)
+        await self.halt()
+        await self.start()
+        report = json.loads((await self.get(f"history/{A}?days=1"))[1])
+        self.assertTrue(report["points"] and report["radio"])  # kept over a restart
+        await self.post("tag_cmd", mac=A, cmd="del")
+        self.store.add(A)
+        self.store.history.hours.clear()
+        self.assertEqual(self.store.history.db.execute("SELECT count(*) FROM hours").fetchone(), (0,))
+
+
+class HistoryTest(unittest.TestCase):
+    HOUR = 500_000
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.folder.name) / "history.db"
+        self.history = history.History(self.path)
+
+    def tearDown(self):
+        self.history.close()
+        self.folder.cleanup()
+
+    def fill(self, first, count, radio=3600, tag=True):
+        for hour in range(first, first + count):
+            self.history.online(radio, hour * 3600 + 1800)
+            for minute in range(0, 60, 20) if tag else ():
+                self.history.checkin(A, -60 - minute, 2900, hour * 3600 + minute * 60)
+
+    def report(self, days, hour):
+        return self.history.report(A, days, 2400, hour * 3600 + 5)
+
+    def test_hours(self):
+        h = self.HOUR
+        self.fill(h, 5)
+        self.history.flush()
+        self.fill(h + 5, 2, tag=False)  # out of reach
+        self.fill(h + 7, 2, radio=600, tag=False)  # radio off most of the time
+        self.history.checkin(A, -50, 1337, (h + 9) * 3600)
+        self.history.checkin(A, -90, None, (h + 9) * 3600 + 3)  # asked again
+        r = self.report(1, h + 9)
+        self.assertEqual(r["points"][0], {"t": h * 3600, "n": 3, "rssi": -80, "min": -100, "max": -60, "mv": 2900})
+        self.assertEqual(r["points"][-1], {"t": (h + 9) * 3600, "n": 1, "rssi": -50, "min": -90, "max": -50, "mv": None})
+        self.assertEqual((r["heard"], r["possible"], len(r["points"])), (4, 6, 6))
+        self.assertEqual(sum(p["n"] for p in self.report(30, h + 9)["points"]), 16)
+        self.assertEqual(sum(p["n"] for p in self.report(365, h + 9)["points"]), 16)
+
+    def test_split_hour_is_added_up(self):
+        for part in range(3):
+            self.history.checkin(A, -60 - part, 2900 - part, self.HOUR * 3600 + part * 60)
+            self.history.flush()
+        self.assertEqual(self.report(1, self.HOUR)["points"], [{"t": self.HOUR * 3600, "n": 3, "rssi": -61, "min": -62, "max": -60, "mv": 2898}])
+
+    def test_forecast(self):
+        f = history.forecast
+        self.assertEqual(f([], 2400), {"state": "unknown"})
+        self.assertEqual(f([(d, 2900) for d in range(5)], 2400), {"state": "learning", "days": 10})
+        self.assertEqual(f([(d, 2900 + d % 2 * 10) for d in range(30)], 2400), {"state": "steady"})
+        self.assertEqual(f([(d, 2900 - 5 * d) for d in range(41)], 2400), {"state": "falling", "days": 60})
+        self.assertEqual(f([(0, 2390)], 2400), {"state": "low"})
+        self.assertEqual(f([(d, 2500 - 5 * d) for d in range(20)] + [(20 + d, 3000) for d in range(3)], 2400)["state"], "learning")
+
+    def test_damaged_or_unusable_file(self):
+        self.history.close()
+        self.path.write_bytes(b"not a database" * 100)
+        self.history = history.History(self.path)
+        self.fill(self.HOUR, 1)
+        self.assertEqual(len(self.report(1, self.HOUR)["points"]), 1)
+        self.assertTrue(self.path.with_suffix(".damaged").exists())
+        broken = history.History(pathlib.Path(self.folder.name) / "missing" / "history.db")
+        broken.checkin(A, -60)
+        broken.online(60)
+        broken.forget(A)
+        self.assertEqual(broken.report(A, 7, 2400)["points"], [])
 
 
 if __name__ == "__main__":
