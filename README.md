@@ -10,7 +10,7 @@ included, and the Home Assistant integration works with it.
 **[Try the demo](https://matthewtrains.github.io/openepaperlink-usb-radio/demo/)**: click through the web page in your browser, with made-up tags. No hardware
 or installation needed.
 
-![The assembled 3D-printed case](docs/case.png)
+![The assembled 3D-printed case](docs/case.jpg)
 
 ```
 Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + CC1101  ->  tags
@@ -140,7 +140,7 @@ makes it search at once.
 
 ## Case
 
-![The case taken apart, with dimensions in millimeters](docs/case-exploded.png)
+![The case taken apart, with dimensions in millimeters](docs/case-exploded.jpg)
 
 Assembled it is 134.5 × 33.8 × 38 mm, or 98 mm high with the mast.
 
