@@ -24,6 +24,9 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
   on a tag next to what is waiting. A button switches to OpenEPaperLink's original page and back.
 - **Health history:** charts of the signal, battery and check-ins of each tag, for a day up to a year, with a rough battery
   forecast after two weeks. They also show when the radio was off and when a tag was missed.
+- **Updates:** the server looks for a new release on GitHub once a day and shows a banner. You install it with one
+  click under Settings. It is tried out first, and the server goes back by itself if it does not start or loses the
+  radio. This updates the server and its pages, not the ESP32.
 - **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
 - **Commands:** reboot, scan, reset, refresh and clear.
 - **Old tag list:** restore the old access point's `tagDB.json` on the settings page (addresses and names).
@@ -100,6 +103,10 @@ sh install.sh 203
 
 The web page is then at `http://ADDRESS/`, and that address is the host for the Home Assistant integration.
 Data is in `/var/lib/oepl`. Turn the old access point off first, or both answer the same tags.
+
+**Releasing a new version:** raise the number in `host/VERSION`, then publish a GitHub release whose tag is the same
+number with a `v`, such as `v1.1.0`. Its description is shown as "What is new". A fork sets its own name as `REPO` in
+`host/updates.py`.
 
 **In a container (tested on TrueNAS, unprivileged):** pass the S3 through as a USB device. The container needs no
 serial port. After the S3 is unplugged and plugged in again, restart the container, because the S3 gets a new

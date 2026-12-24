@@ -138,3 +138,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 dialog p { margin: 10px 0 18px; }
 dialog button { background: var(--bg); }
 dialog button.main { background: var(--ink); }
+.banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin-bottom: 26px; padding: 14px 18px; border: 2px solid var(--data); border-radius: 10px; background: var(--card); }
+.banner p { margin: 0; }
+.notes { white-space: pre-line; }

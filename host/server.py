@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 
 import history
 import oepl_usb
+import updates
 from radioservice import RadioService
 from store import COMMANDS, CONTENT_IMAGE, Store, clean_mac, clean_name
 
@@ -37,6 +38,8 @@ CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPap
           "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0",
           "lowbatt": 2400}
 SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str, "lowbatt": int}
+UPDATE_CHECK_S = 24 * 3600
+SETTLE_S, CONFIRM_S = 10, 90  # an updated version has this long to reach the radio
 QUIET_S = 3600  # without a check-in for this long, a tag counts as gone quiet
 CHROMA29_TYPE = {
     "version": 3, "name": "Chroma29 2.9\"", "width": 296, "height": 128, "rotatebuffer": 1, "bpp": 2,
@@ -78,6 +81,7 @@ class Server:
     def __init__(self, store: Store, radio: RadioService | None):
         self.store, self.radio = store, radio
         self.started = time.time()
+        self.updates = updates.Updates(store.folder)
         self.clients: set[web.WebSocketResponse] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stop = asyncio.Event()
@@ -327,6 +331,48 @@ class Server:
         self.loop.call_later(0.5, self.stop.set)
         return web.Response(text="OK Reboot")
 
+    async def update_info(self, _request) -> web.Response:
+        return web.json_response(self.updates.info())
+
+    async def update_check(self, _request) -> web.Response:
+        return web.json_response(await asyncio.to_thread(self.updates.check))
+
+    async def update_install(self, request: web.Request) -> web.Response:
+        version = str((await request.post())["version"])
+        online = bool(self.radio and self.radio.state["connected"])
+        await asyncio.to_thread(self.updates.install, version, online)
+        self.loop.call_later(0.5, self.stop.set)
+        return web.Response(text="OK, restarting")
+
+    async def update_undo(self, _request) -> web.Response:
+        self.updates.undo()
+        self.loop.call_later(0.5, self.stop.set)
+        return web.Response(text="OK, restarting")
+
+    async def watch_updates(self) -> None:
+        """Looks for a new version once a day. Installing it is up to the user."""
+        await asyncio.sleep(20)
+        while True:
+            try:
+                await asyncio.to_thread(self.updates.check)
+            except (ValueError, OSError, AttributeError) as err:
+                log.info("looking for updates: %s", err)
+            await asyncio.sleep(UPDATE_CHECK_S)
+
+    async def prove_update(self) -> None:
+        """Right after an update: keeps the new version if it reaches the radio as the old one did."""
+        if not self.updates.unproven:
+            return
+        end = time.monotonic() + CONFIRM_S
+        await asyncio.sleep(SETTLE_S)
+        while self.updates.versions.state.get("radio") and not (self.radio and self.radio.state["connected"]):
+            if time.monotonic() > end:
+                self.updates.undo("it did not reach the radio")
+                self.stop.set()
+                return
+            await asyncio.sleep(1)
+        self.updates.confirm()
+
     # --- running -------------------------------------------------------------------------------
 
     def app(self) -> web.Application:
@@ -349,12 +395,15 @@ class Server:
             web.post("/imgupload", self.upload), web.post("/save_cfg", self.save_tag),
             web.post("/tag_cmd", self.tag_command), web.get("/led_flash", self.unsupported),
             web.post("/jsonupload", self.unsupported), web.post("/save_apcfg", self.save_config),
-            web.post("/reboot", self.reboot), web.static("/", WWW)])
+            web.post("/reboot", self.reboot), web.get("/updates", self.update_info),
+            web.post("/update_check", self.update_check), web.post("/update_install", self.update_install),
+            web.post("/update_undo", self.update_undo), web.static("/", WWW)])
 
         async def start(_app):
             self.loop = asyncio.get_running_loop()
             self.store.notify = self.notify
             self._spawn(self.ticker())
+            self._spawn(self.prove_update())
 
         async def shutdown(_app):
             for ws in list(self.clients):
@@ -384,7 +433,9 @@ async def run(args) -> None:
         asyncio.get_running_loop().add_signal_handler(sig, server.stop.set)
     if radio:
         radio.start()
-    log.info("web page on port %d", args.web_port)
+    log.info("version %s, web page on port %d", server.updates.running, args.web_port)
+    if radio:
+        server._spawn(server.watch_updates())
     await server.stop.wait()
     if radio:
         await asyncio.to_thread(radio.stop)
@@ -407,6 +458,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     if args.debug:
         logging.getLogger("radio").setLevel(logging.DEBUG)
+    updates.start_newest(args.data)
     asyncio.run(run(args))
 
 

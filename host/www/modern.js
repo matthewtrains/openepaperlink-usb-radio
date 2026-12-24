@@ -207,6 +207,9 @@ const facts = rows => h("dl", { class: "list" }, rows.map(([k, v]) => h("div", {
 const channelText = () => config.subghzchannel ? String(config.subghzchannel) : "Off";
 
 function home() {
+	return [live(updateBanner), homeContent()];
+}
+function homeContent() {
 	return live(() => {
 		if (!loaded) return h("p", { class: "big" }, "Loading the tags.");
 		const all = sorted([...tags.values()]);
@@ -718,6 +721,73 @@ const ZONES = [["UTC0", "UTC"], ["EST5EDT,M3.2.0,M11.1.0", "Eastern Time"], ["CS
 	["JST-9", "Tokyo"], ["ULAT-8", "Ulaanbaatar"], ["WST-8", "Perth"], ["EST-10", "Brisbane"], ["CST-9:30", "Darwin"], ["ACST-9:30ACDT,M10.1.0,M4.1.0/3", "Adelaide"],
 	["AEST-10AEDT,M10.1.0,M4.1.0/3", "Melbourne, Sydney, Hobart"], ["NZST-12NZDT,M9.5.0,M4.1.0/3", "New Zealand"], ["BRT3", "Sao Paulo"], ["UTC+3", "Argentina"], ["CST+6", "Central America"]];
 
+let update = null;  // what the server says about its version
+const loadUpdate = async () => { update = await getJson("updates").catch(() => null); refresh(); };
+
+/** Waits until the server is back after a change of version, then loads the page that belongs to it. */
+async function awaitVersion(old) {
+	for (let i = 0; i < 60; i++) {
+		await new Promise(r => setTimeout(r, 2000));
+		const now = await getJson("updates").catch(() => null);
+		if (now && now.version !== old) return location.reload();
+	}
+	toast("The version did not change. Look in the server's log.");
+	loadUpdate();
+}
+function updateBanner() {
+	const v = update?.latest?.newer && update.latest.version;
+	if (!v || v === update.undone || load("updatelater", "") === v) return "";
+	return h("div", { class: "banner", role: "status" }, h("p", {}, h("b", {}, `Version ${v} is available. `), `You have ${update.version}.`),
+		h("div", { class: "row" }, h("a", { class: "button main", href: "#settings/updates" }, "See what is new"),
+			h("button", { type: "button", onclick: () => { keep("updatelater", v); refresh(); } }, "Not now")));
+}
+function updateSection() {
+	let working = "";
+	const box = h("div", { id: "updates", style: "margin-top:10px;border-top:2px solid var(--ink)" });
+	const run = async (text, job) => {
+		working = text;
+		draw();
+		await job();
+		working = "";
+		draw();
+	};
+	const check = () => run("Looking for a new version.", async () => {
+		const reply = await post("update_check", {});
+		if (reply) update = JSON.parse(reply);
+	});
+	const install = async () => {
+		const old = update.version, v = update.latest.version;
+		if (!await ask(`Update to version ${v}?`, "The new version is downloaded and tried out first. Then the server restarts, which takes a few seconds. Tags and pictures stay.", "Update")) return;
+		run(`Installing version ${v}. This can take a minute.`, async () => { if (await post("update_install", { version: v })) await awaitVersion(old); });
+	};
+	const undo = async () => {
+		const old = update.version;
+		if (!await ask(`Go back to version ${update.previous}?`, "The server restarts, which takes a few seconds. Tags and pictures stay.", "Go back")) return;
+		run("Going back.", async () => { if (await post("update_undo", {})) await awaitVersion(old); });
+	};
+	const line = (name, help, ...controls) => h("div", { class: "setting" }, h("div", {}, name, h("small", {}, help)), controls);
+	const draw = () => {
+		if (!update) return box.replaceChildren(h("p", { class: "soft" }, "Loading."));
+		const l = update.latest, off = !!working || update.busy || undefined;
+		const state = working || (update.unproven ? "This version is new here and is being checked." : l ? l.newer ? `Version ${l.version} is available.` : "This is the newest version." : "Checked once a day. Nothing is installed without you.");
+		box.replaceChildren(...[
+			line("Version " + update.version, h("span", { "aria-live": "polite" }, state), h("button", { type: "button", disabled: off, onclick: check }, "Check now")),
+			update.note && h("p", { class: "soft" }, update.note),
+			l?.newer && h("div", { class: "setting" }, h("div", {}, "What is new in " + l.version, h("small", { class: "notes" }, l.notes || "The release has no description.")),
+				h("button", { type: "button", class: "main", disabled: off || update.unproven || undefined, onclick: install }, "Update now")),
+			update.previous && line("Go back to version " + update.previous, "If something does not work as before", h("button", { type: "button", disabled: off, onclick: undo }, "Go back")),
+		].filter(Boolean));
+	};
+	const reload = async () => {
+		await loadUpdate();
+		if (!working) draw();
+		if (update?.unproven && box.isConnected) setTimeout(reload, 4000);
+	};
+	draw();
+	reload();
+	return [h("h2", {}, "Updates"), box];
+}
+
 function settings() {
 	if (!config.alias) return h("p", { class: "big" }, "Loading the settings.");
 	const fields = {};
@@ -789,6 +859,7 @@ function settings() {
 			manage("Restart the server", "Takes a few seconds. Tags and pictures stay.", "Restart", async () => {
 				if (await ask("Restart the server?", "The page reconnects by itself.", "Restart") && await post("reboot", {})) toast("Restarting.");
 			})),
+		updateSection(),
 		h("details", { style: "margin-top:26px" }, h("summary", {}, "What only an ESP32 access point has"),
 			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: 2.4 GHz channel, Bluetooth, data rate, status light and screen brightness, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
 		h("p", { style: "margin-top:26px" }, h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink", rel: "noreferrer" }, "OpenEPaperLink on GitHub"), " and ", h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", rel: "noreferrer" }, "the wiki")));
@@ -809,6 +880,8 @@ function route(force) {
 	main.replaceChildren(...[draw()].flat(9).filter(Boolean));
 	refresh();
 	if (moved) scrollTo(0, 0);
+	if (hash === "settings/updates") $("#updates")?.previousElementSibling.scrollIntoView();
+	if (page === "home") loadUpdate();
 	if (page === "home" || page === "activity" || page === "radio") loadExtras();
 }
 addEventListener("hashchange", route);
@@ -845,7 +918,7 @@ async function loadTags() {
 async function loadConfig() {
 	const first = !config.alias;
 	config = await getJson("get_ap_config");
-	if (first && shown === "settings") route(true);
+	if (first && shown.startsWith("settings")) route(true);
 }
 let extras = 0;
 async function loadExtras() {
@@ -884,5 +957,6 @@ function connect() {
 	};
 }
 
+setInterval(() => { if (shown === "home") loadUpdate(); }, 3600000);
 route();
 connect();
