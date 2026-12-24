@@ -56,7 +56,7 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 - LED flashing and tag firmware updates.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
-Tested for 23 hours with 17 real tags: the radio had no errors. Tags heard at about -80 dBm or weaker missed many
+Tested for 24 hours with 17 real tags: the radio had no errors. Tags heard at about -80 dBm or weaker missed many
 check-ins. Not tested yet: more real tags at once (60 simulated tags pass).
 
 ## Parts
