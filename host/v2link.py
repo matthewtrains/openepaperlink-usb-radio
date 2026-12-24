@@ -20,6 +20,7 @@ BLOCK_SIZE = 4096
 CHUNK_MAX = 240
 CHUNK_WINDOW = 4
 LOCKED = 1 << 1  # SET_CONFIG flags: answer only tags on the allow-list
+LEARNING = 2 << 1  # also one that just started up. Without either, it answers every tag
 HEARTBEAT_S = 1.0
 
 WIRES = [
@@ -253,9 +254,9 @@ class Radio:
 
     # --- radio functions ---------------------------------------------------------------------
 
-    def set_channel(self, channel: int) -> None:
+    def set_channel(self, channel: int, flags: int = LOCKED) -> None:
         """Sub-GHz channel; 0 switches the radio off. 2.4 GHz channel and power stay unchanged."""
-        self.request(SET_CONFIG, struct.pack("<BBbBBB", 0xFF, channel, 0x7F, LOCKED, 0, 0xFF))
+        self.request(SET_CONFIG, struct.pack("<BBbBBB", 0xFF, channel, 0x7F, flags, 0, 0xFF))
 
     def allow_only(self, macs: list[bytes]) -> None:
         self.request(ALLOW_CLEAR)

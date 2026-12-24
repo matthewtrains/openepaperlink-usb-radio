@@ -21,6 +21,9 @@ MAX_PIXELS = 50_000_000
 COMMAND_DATA = 0xAF
 COMMANDS = {"reboot": 0, "scan": 1, "reset": 2}
 CONTENT_NONE, CONTENT_IMAGE = 0, 24
+ADD_ANY, ADD_NONE, ADD_STARTING = 0, 1, 2  # the original's "Lock tag inventory" setting
+MAX_FOUND = 1000  # new tags are no longer added by themselves above this; the radio's list holds 1024
+FIRST_BOOT = 0xFC  # the wakeup reason of a tag that just started up
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,18 @@ class Store:
         self._touch(mac)
         return mac
 
+    def new_tags(self) -> int:
+        return self.config.get("lock", ADD_ANY)
+
+    def _found(self, mac: str, full: dict | None) -> bool:
+        """A tag that is not in the list checked in. True if it is now."""
+        mode = self.new_tags()
+        if len(self.tags) >= MAX_FOUND or mode == ADD_NONE or mode == ADD_STARTING and (full or {}).get("wakeup") != FIRST_BOOT:
+            return False
+        self.tags[mac] = {"name": "", "delivered": ""}
+        self.changed.set()
+        return True
+
     def configure(self, mac: str, form: dict) -> None:
         """Fields of the original's /save_cfg and /imgupload that only describe the tag."""
         with self.lock:
@@ -274,9 +289,10 @@ class Store:
 
     def seen(self, mac: str, rssi: int, lqi: int, full: dict | None) -> None:
         with self.lock:
-            tag = self.tags.get(mac)
-            if tag is None:
+            new = mac not in self.tags
+            if new and not self._found(mac, full):
                 return
+            tag = self.tags[mac]
             tag.update(seen=int(time.time()), rssi=rssi, lqi=lqi)
             if full:
                 changed = full["hw"] != tag.get("hw", tagimage.DEFAULT)
@@ -285,6 +301,8 @@ class Store:
                 if changed:
                     self.changed.set()
             self.unsaved = True
+            if new:
+                self.save()
         self.history.checkin(mac, rssi, full["battery_mv"] if full else None)
         self.notify(mac)
 

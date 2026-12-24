@@ -216,7 +216,7 @@ function homeContent() {
 		if (!loaded) return h("p", { class: "big" }, "Loading the tags.");
 		const all = sorted([...tags.values()]);
 		if (!all.length) return h("section", {}, h("h1", { class: "headline" }, "No tags yet"),
-			h("p", { class: "big soft" }, "Add one by its address, or restore a saved tag list in Settings."),
+			h("p", { class: "big soft" }, (config.lock === 1 ? "" : "Tags on the radio's channel show up here by themselves. ") + "You can also add one by its address, or restore a saved tag list in Settings."),
 			h("div", { class: "row" }, h("a", { class: "button main", href: "#tags" }, "Add a tag")));
 		const count = f => all.filter(f).length;
 		const ok = count(t => !unseen(t) && !quiet(t) && !t.pending), wait = count(t => t.pending > 0), lost = count(quiet), never = count(unseen);
@@ -339,7 +339,7 @@ async function command(mac, cmd, done) {
 }
 async function removeTag(mac) {
 	const name = title(tags.get(mac));
-	if (!await ask(`Remove ${name}?`, "The server forgets its name, room and picture, and stops answering it. You can add it again by its address.", "Remove tag")) return;
+	if (!await ask(`Remove ${name}?`, "The server forgets its name, room and picture. " + (config.lock === 1 ? "You can add it again by its address." : "If it still checks in here, it comes back as a new tag. To prevent that, set New tags in Settings to Do not add."), "Remove tag")) return;
 	if (!await post("tag_cmd", { mac, cmd: "del" })) return;
 	tags.delete(mac);
 	toast(name + " was removed.");
@@ -889,6 +889,7 @@ function settings() {
 		h("form", { class: "list", style: "margin-top:20px", onsubmit: save },
 			row("alias", "Server name"),
 			row("subghzchannel", "Radio channel", "Use only channels allowed in your country", [[0, "Off"], ...Object.entries(MHZ).map(([c, f]) => [c, `${c}: ${f} MHz (${c < 200 ? "Europe" : "US"})`])]),
+			row("lock", "New tags", "Which tags join the list by themselves when the radio hears them", [[0, "Add all"], [2, "Add when starting up"], [1, "Do not add"]]),
 			row("preview", "Tag pictures", "Show what each tag displays on these pages", [[1, "Show"], [0, "Hide"]]),
 			row("lowbatt", "Low battery warning", "Lists a tag under Needs a look below this", [2200, 2300, 2400, 2500, 2600].map(v => [v, (v / 1000).toFixed(1) + " V"])),
 			h("details", {}, h("summary", {}, "Settings this server only stores"),
@@ -990,7 +991,10 @@ function connect() {
 	};
 	ws.onmessage = event => {
 		const message = JSON.parse(event.data);
-		for (const t of message.tags || []) tags.set(t.mac, t);
+		for (const t of message.tags || []) {
+			if (loaded && t.lastseen && !tags.has(t.mac)) toast("New tag found: " + title(t));
+			tags.set(t.mac, t);
+		}
 		if (message.sys) {
 			sys = message.sys;
 			offset = sys.currtime - Date.now() / 1000;

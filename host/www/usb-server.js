@@ -12,7 +12,7 @@ window.addEventListener("load", () => {
 
 	// what only an ESP32 access point has
 	for (const id of ["apcfgchid", "apcfgsubgigspeed", "apcfgble", "apcfgledbrightness", "apcfgtftbrightness", "apclatency",
-		"apcpreventsleep", "apcnightlyreboot", "apclock", "apcwifipower", "apcnight1", "apcdiscovery"]) {
+		"apcpreventsleep", "apcnightlyreboot", "apcwifipower", "apcnight1", "apcdiscovery"]) {
 		document.getElementById(id)?.closest("p")?.style.setProperty("display", "none");
 	}
 	document.getElementById("updatebutton")?.closest("p")?.style.setProperty("display", "none");

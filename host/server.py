@@ -26,15 +26,15 @@ import history
 import oepl_usb
 import tagimage
 import updates
-from radioservice import RadioService
+from radioservice import FLAGS, RadioService
 from store import COMMANDS, CONTENT_IMAGE, Store, clean_mac, clean_name
 
 WWW = pathlib.Path(__file__).with_name("www")
 VERSION = "usb-1"
 MAX_BODY = 25 * 1024 * 1024
-# The integration wants every field; only alias, channel, language and repo mean something here
+# The integration wants every field; only alias, channel, lock, language and repo mean something here
 CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPaperLink", "led": 0, "tft": 0,
-          "language": 0, "maxsleep": 10, "stopsleep": 0, "preview": 1, "nightlyreboot": 0, "lock": 1,
+          "language": 0, "maxsleep": 10, "stopsleep": 0, "preview": 1, "nightlyreboot": 0, "lock": 0,
           "sleeptime1": 0, "sleeptime2": 0, "ble": 0, "discovery": 0, "showtimestamp": 0, "wifipower": 0,
           "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0",
           "lowbatt": 2400}
@@ -112,7 +112,7 @@ class Server:
         mac, name = tag["mac"], tag["alias"] or tag["mac"]
         old, self.known[mac] = self.known.get(mac), tag
         if old is None:
-            self.note(f"{name} was added")
+            self.note(f"New tag found: {name}" if tag["lastseen"] else f"{name} was added")
             return
         if tag["lastseen"] != old["lastseen"]:
             self.checkins.append({"time": tag["lastseen"], "text": f"{name} checked in, {tag['RSSI']} dBm", "bad": False})
@@ -319,7 +319,13 @@ class Server:
             if channel and channel not in oepl_usb.CHANNELS:
                 raise ValueError("no such channel")
             values["subghzchannel"] = channel
+        if "lock" in form:
+            values["lock"] = int(str(form["lock"]))
+            if values["lock"] not in FLAGS:
+                raise ValueError("no such setting for new tags")
         self.store.save_config(values)
+        if "lock" in values:
+            self.store.changed.set()
         if "subghzchannel" in values and self.radio:
             self.radio.set_channel(values["subghzchannel"])
         return web.Response(text="Ok, saved")

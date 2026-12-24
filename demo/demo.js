@@ -95,7 +95,7 @@ function wait(mac) {
 
 // --- answers --------------------------------------------------------------------------------------
 
-const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", repo: "", lowbatt: 2400, subghzchannel: 203, apstate: "1" };
+const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", repo: "", lowbatt: 2400, subghzchannel: 203, lock: 0, apstate: "1" };
 const STEPS = { 1: 1, 7: 1, 30: 6, 365: 24 };
 function history(mac, days) {
 	const t = tags.get(mac), step = STEPS[days], hour = Math.floor(now() / 3600), start = (Math.floor(hour / step) - days * 24 / step + 1) * step;
@@ -124,6 +124,15 @@ function history(mac, days) {
 	report.battery = t.batteryMv < config.lowbatt ? { state: "low" } : falls > 1 ? { state: "falling", days: Math.round((t.batteryMv - config.lowbatt) / falls) } : { state: "steady" };
 	return report;
 }
+
+// a tag that nobody added: the radio hears it a while after the page opens
+setTimeout(() => {
+	const mac = "446709000000A0F1";
+	if (tags.has(mac) || config.lock === 1) return;
+	tags.set(mac, { ...tags.values().next().value, mac, ...typed(0x82), alias: "", room: "", hash: "0".repeat(32), shown: "", lastseen: now(), nextcheckin: now() + 60, pending: 0, contentMode: 0, RSSI: -61, batteryMv: 3000, updatecount: 0, updatelast: 0 });
+	note(`New tag found: ${mac}`);
+	tell({ tags: [tags.get(mac)] });
+}, 15000);
 
 // The update is part of the demo: it starts one version back
 const NOTES = "- This is what an update looks like\n- It is tried out first, and undone when it does not work\n- Wait for the confetti";

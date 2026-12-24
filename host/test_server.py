@@ -31,6 +31,8 @@ logging.disable(logging.CRITICAL)
 class FakeSite(FakeRadio):
     """A radio with tags that check in all the time; keeps what they receive."""
     hw = {}  # tag -> its type, when it is not the usual one
+    locks = (0, v2.LOCKED, v2.LEARNING)
+    starting = ()  # tags that just started up
 
     def __init__(self, tags=(A, B), cache_blocks=64):
         super().__init__()
@@ -83,7 +85,7 @@ class FakeSite(FakeRadio):
         if self.v2 and self.channel and time.monotonic() > self.next_checkin and len(self.events) < 4:
             self.next_checkin = time.monotonic() + 0.03
             for mac in self.tags:
-                if mac in self.allowed:
+                if mac in self.allowed or self.lock == 0 or self.lock == v2.LEARNING and mac in self.starting:
                     self.answered.add(mac)
                     self._checkin(mac)
         super().step()
@@ -91,7 +93,7 @@ class FakeSite(FakeRadio):
     def _checkin(self, mac):
         offer = self.offers.get(mac)
         kind = offer[20] if offer else 0
-        adr = struct.pack("<BBbbHBBBHBB", 0, 0, 0, 21, 2950, self.hw.get(mac, 0x82), 0, 0, 0x17, 203, 0) + bytes(8)
+        adr = struct.pack("<BBbbHBBBHBB", 0, 0, 0, 21, 2950, self.hw.get(mac, 0x82), 0xFC if mac in self.starting else 0, 0, 0x17, 203, 0) + bytes(8)
         self.events.append((v2.CHECKIN, mac + bytes(4) + struct.pack("<bB", -55, 200) + bytes(4) + b"\0" +
                             (offer[8:16] if offer else bytes(8)) + bytes([kind]) + adr))
         if not offer:
@@ -127,12 +129,14 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.radios = []
         await self.start()
 
-    async def start(self, **kwargs):
+    async def start(self, new_tags=1, **kwargs):
         def connect():
             self.radios.append(FakeSite(**kwargs))
             return self.radios[-1]
 
         self.store = store_module.Store(self.folder.name)
+        if new_tags is not None:
+            self.store.config["lock"] = new_tags
         self.service = radioservice.RadioService(self.store, connect, 203, retry_s=0.05)
         self.server = server.Server(self.store, self.service)
         self.runner = web.AppRunner(self.server.app())
@@ -261,6 +265,38 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.radios and self.radios[0].answered)
         await asyncio.sleep(0.2)
         self.assertEqual(self.radios[0].got, [])  # not sent a second time
+
+    async def test_new_tags_join_by_themselves(self):
+        await self.halt()
+        self.radios.clear()
+        await self.start(new_tags=None)  # as installed
+        await self.until(lambda: set(self.store.tags) == {A, B})
+        self.assertEqual(self.server.config()["lock"], 0)
+        self.assertIn(f"New tag found: {A}", [e["text"] for e in self.server.events])
+        self.assertIn(A, json.loads((pathlib.Path(self.folder.name) / "tags.json").read_text()))
+        self.assertEqual(self.store.record(A)["model"], tagimage.TYPES[0x82].name)
+        await self.until(lambda: len(self.radios[0].allowed) == 2)
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["updatecount"] == 1)
+        self.store.remove(A)  # still in reach, so it is found again, without its old picture
+        await self.until(lambda: A in self.store.tags)
+        self.assertEqual(self.store.record(A)["hash"], "0" * 32)
+
+        async def choose(value):
+            async with self.http.post(f"http://{self.host}/save_apcfg", data={"lock": value}) as r:
+                return r.status
+        self.assertEqual(await choose("7"), 400)
+        self.assertEqual(await choose("1"), 200)
+        await self.until(lambda: self.radios[0].lock == v2.LOCKED)
+        self.store.remove(A)
+        await asyncio.sleep(0.3)
+        self.assertEqual(list(self.store.tags), [B])
+        self.assertEqual(await choose("2"), 200)
+        await self.until(lambda: self.radios[0].lock == v2.LEARNING)
+        await asyncio.sleep(0.3)
+        self.assertEqual(list(self.store.tags), [B])  # it has not started up
+        self.radios[0].starting = (v2.parse_mac(A),)
+        await self.until(lambda: A in self.store.tags)
 
     async def test_many_tags_more_than_the_radio_can_store(self):
         await self.halt()

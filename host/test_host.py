@@ -17,6 +17,8 @@ class FakeRadio:
 
     in_waiting = 0
 
+    locks = (v2.LOCKED,)  # the command line tool never answers other tags
+
     def __init__(self, preload_lost=False, drop_every=0):
         self.out = bytearray()
         self.v2 = False
@@ -79,7 +81,8 @@ class FakeRadio:
             self.allowed += [payload[i:i + 8] for i in range(0, len(payload), 8)]
         elif ftype == v2.SET_CONFIG:
             self.channel = payload[1]
-            assert payload[3] & 6 == v2.LOCKED
+            self.lock = payload[3] & 6
+            assert self.lock in self.locks
         elif ftype == v2.DATA_CHUNK:
             ver, offset, total = struct.unpack("<8sII", payload[:16])
             assert (offset % 4096) % 240 == 0 and offset // 4096 == (offset + len(payload) - 17) // 4096

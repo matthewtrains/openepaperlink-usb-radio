@@ -8,12 +8,13 @@ import threading
 import time
 
 import v2link as v2
-from store import Store
+from store import ADD_ANY, ADD_NONE, ADD_STARTING, Store
 
 log = logging.getLogger("radio")
 TTL_MIN = 7 * 24 * 60  # the radio offers a picture this long, then says so and gets it again
 PRELOAD = 190_000  # bytes of pictures kept in the radio's memory; it asks for the others when a tag wants them
 SAVE_S = 60
+FLAGS = {ADD_ANY: 0, ADD_NONE: v2.LOCKED, ADD_STARTING: v2.LEARNING}  # which new tags the radio answers
 
 
 class RadioService(threading.Thread):
@@ -24,7 +25,7 @@ class RadioService(threading.Thread):
         self.state = {"connected": False, "error": "starting", "since": int(time.time()), "reconnects": -1,
                       "uptime_s": 0, "channel": channel, "rx": 0, "tx": 0}
         self.offered: dict[str, bytes] = {}  # mac -> version the radio offers now
-        self._channel_now = 0
+        self._channel_now = 0, 0
 
     def set_channel(self, channel: int) -> None:
         self.channel = channel
@@ -63,7 +64,7 @@ class RadioService(threading.Thread):
             raise v2.LinkError(f"the radio module has a wiring problem: {missing or 'not detected'}")
         self.offered = {}
         radio.request(v2.HEARTBEAT)
-        self._channel_now = 0
+        self._channel_now = 0, 0
         self._sync(radio)
         self.state["reconnects"] += 1
         self._set(True)
@@ -108,9 +109,11 @@ class RadioService(threading.Thread):
             macs = [v2.parse_mac(m) for m in self.store.tags]
         waiting = self.store.waiting()
         radio.allow_only(macs)
-        if self._channel_now != self.channel:
-            radio.set_channel(self.channel)
-            self._channel_now = self.state["channel"] = self.channel
+        wanted = self.channel, FLAGS[self.store.new_tags()]
+        if self._channel_now != wanted:
+            radio.set_channel(*wanted)
+            self._channel_now = wanted
+            self.state["channel"] = wanted[0]
         for mac in [m for m in self.offered if m not in waiting]:
             radio.cancel(v2.parse_mac(mac))
             del self.offered[mac]

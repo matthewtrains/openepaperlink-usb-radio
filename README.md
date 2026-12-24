@@ -44,6 +44,8 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
   radio. This updates the server and its pages, not the ESP32.
 - **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
 - **Commands:** reboot, scan, reset, refresh and clear.
+- **New tags:** a tag on the radio's channel joins the list by itself at its next check-in. Under Settings, New tags can
+  be limited to tags that are just starting up, or switched off. You can also add a tag by its address.
 - **Old tag list:** restore the old access point's `tagDB.json` on the settings page (addresses and names).
 
 ## What does not
@@ -52,7 +54,6 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 - Tags that use 2.4 GHz or Bluetooth, such as those from Solum, Hanshow and Gicisky. OpenEPaperLink supports them, but the
   CC1101 radio used here cannot reach those frequencies.
 - LED flashing and tag firmware updates.
-- Finding new tags by itself: the radio answers only the tags on the list, so add each one by its MAC address.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
 Tested for 23 hours with 17 real tags: the radio had no errors. Tags heard at about -80 dBm or weaker missed many
@@ -67,6 +68,10 @@ check-ins. Not tested yet: more real tags at once (60 simulated tags pass).
 
 The case was designed around these two. The links are not sponsored, and listings can change, so check the version before
 buying.
+
+![The ESP32-S3 and the CC1101 module, connected with eight Dupont wires](docs/wiring.png)
+
+The wire colors are only an example. Go by the names printed on your boards, since the pin order can differ.
 
 | CC1101 module | ESP32-S3 |
 |---|---|
