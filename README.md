@@ -156,6 +156,14 @@ partly estimated from photos. No part needs supports.
 
 `case/source/` has the CAD source. The case has been printed and used, but not yet with the light slot or diffuser.
 
+### Other versions
+
+![The standard case, one with a screen and a compact one, side by side](docs/cases.jpg)
+
+Only the standard case has been printed. The one with a screen and the compact one are designs so far: not printed,
+not tested, and their files are not in this repository yet. The firmware cannot drive a screen yet either, so the text
+on it is an example.
+
 ## Building the firmware
 
 `scripts/build.ps1` compiles it on Windows with ESP-IDF 5.5.5, expected in `%USERPROFILE%\esp`. It never touches
