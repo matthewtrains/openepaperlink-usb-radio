@@ -109,7 +109,7 @@ def deliver(radio: v2.Radio, mac: bytes, dtype: int, data: bytes, minutes: float
             if wanted == ver:
                 radio.send_data(ver, data, offset, length)
         elif kind == v2.BLOCK_SERVED:
-            # a Chroma29 asks for a full block in two halves, so two lines per block are normal
+            # a tag may ask for a full block in two halves, so two lines per block are normal
             blocks = (len(data) + v2.BLOCK_SIZE - 1) // v2.BLOCK_SIZE
             log(f"Sent {payload[18]} packets of block {payload[16] + 1} of {blocks}")
         elif kind == v2.XFER_COMPLETE:
@@ -126,7 +126,7 @@ def cmd_send(radio: v2.Radio, args) -> int:
 
     if not wiring_report(radio):
         return 1
-    mac = args.mac
+    mac, kind = args.mac, tagimage.TYPES[args.type]
     done = 0
     try:
         radio.allow_only([mac])
@@ -134,10 +134,10 @@ def cmd_send(radio: v2.Radio, args) -> int:
         log(f"Channel {args.channel}. Only tag {v2.format_mac(mac)} will be answered.")
         for number in range(1, args.repeat + 1):
             if args.image:
-                img = tagimage.load_image(args.image)
+                img = tagimage.load_image(args.image, kind)
             else:
-                img = tagimage.test_image(number, time.strftime("%Y-%m-%d %H:%M:%S"), args.title)
-            dtype, data = tagimage.encode(img)
+                img = tagimage.test_image(number, time.strftime("%Y-%m-%d %H:%M:%S"), args.title, kind)
+            dtype, data = tagimage.encode(img, kind)
             log(f"Image {number} of {args.repeat} ready; waiting for the tag (up to {args.minutes:g} min)")
             if not deliver(radio, mac, dtype, data, args.minutes):
                 log("FAIL: the tag did not take the image in time.")
@@ -173,8 +173,10 @@ def main() -> int:
         p.add_argument("--minutes", type=float, default=30, help="how long to wait (default 30)")
     send.add_argument("--mac", help="the tag's MAC; asked for when left out")
     send.add_argument("--image", help="a picture instead of the test image")
+    send.add_argument("--type", type=lambda t: int(t, 16), default=0x82, choices=range(0x80, 0x86), metavar="80-85",
+                      help="tag type: 80 and 81 are 7.4\", 82 is 2.9\" (default), 83 is 4.2\", 84 is 5.8\", 85 is 2.1\"")
     send.add_argument("--repeat", type=int, default=1)
-    send.add_argument("--title", default="USB radio test", help="text in the red bar of the test image")
+    send.add_argument("--title", default="USB radio test", help="text in the colored bar of the test image")
     args = parser.parse_args()
     if args.command == "ports":
         return cmd_ports(args)

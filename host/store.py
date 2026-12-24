@@ -17,7 +17,6 @@ import tagimage
 import v2link as v2
 from history import History
 
-CHROMA29 = 0x82
 MAX_PIXELS = 50_000_000
 COMMAND_DATA = 0xAF
 COMMANDS = {"reboot": 0, "scan": 1, "reset": 2}
@@ -52,7 +51,8 @@ def clean_name(text) -> str:
     return " ".join(str(text or "").replace("<", "").replace(">", "").split())[:60]
 
 
-def convert_picture(data: bytes, dither: bool, rotate: int, invert: bool) -> bytes:
+def convert_picture(data: bytes, dither: bool, rotate: int, invert: bool,
+                    kind: tagimage.TagType = tagimage.TYPES[tagimage.DEFAULT]) -> bytes:
     """Any picture -> the PNG the tag will show, with only its three colours."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -63,13 +63,12 @@ def convert_picture(data: bytes, dither: bool, rotate: int, invert: bool) -> byt
     img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("RGB")
     if rotate % 4:
         img = img.rotate(-90 * (rotate % 4), expand=True)
-    size = (tagimage.WIDTH, tagimage.HEIGHT)
-    if img.size != size:
-        img = ImageOps.pad(img, size, color="white")
+    if img.size != kind.size:
+        img = ImageOps.pad(img, kind.size, color="white")
     if invert:
         img = ImageOps.invert(img)
     out = io.BytesIO()
-    tagimage.reduce_colours(img, dither).convert("RGB").save(out, "PNG")
+    tagimage.reduce_colours(img, dither, kind).convert("RGB").save(out, "PNG")
     return out.getvalue()
 
 
@@ -83,6 +82,7 @@ class Store:
         self.unsaved = False
         self.pictures: dict[str, Offer] = {}
         self.commands: dict[str, Offer] = {}
+        self.originals: dict[str, tuple[bytes, bool]] = {}  # pictures for tags that have not said their type yet
         self.tags: dict[str, dict] = self._load("tags.json")
         self.config: dict = self._load("config.json")
         self.history = History(self.folder / "history.db")
@@ -109,10 +109,33 @@ class Store:
         write_atomic(self.shown_path(mac), self.image_path(mac).read_bytes())
         self.tags[mac]["shown"] = self.pictures[mac].version.hex()
 
+    def _kind(self, mac: str) -> tagimage.TagType:
+        """The tag's type. One that is not supported gets no pictures, so it does not matter for that."""
+        return tagimage.TYPES.get(self.tags[mac].get("hw"), tagimage.TYPES[tagimage.DEFAULT])
+
     def _encode(self, mac: str) -> None:
+        kind = self._kind(mac)
         with Image.open(self.image_path(mac)) as img:
-            kind, data = tagimage.encode(img)
-        self.pictures[mac] = Offer(kind, tagimage.version(data), data)
+            img.load()
+        if img.size != kind.size:  # made before the tag said what it is
+            write_atomic(self.image_path(mac), convert_picture(self.image_path(mac).read_bytes(), False, 0, False, kind))
+            with Image.open(self.image_path(mac)) as img:
+                img.load()
+        dtype, data = tagimage.encode(img, kind)
+        self.pictures[mac] = Offer(dtype, tagimage.version(data), data)
+
+    def _refit(self, mac: str) -> None:
+        """The tag turned out to be of another type than its picture was made for."""
+        tag, original = self.tags[mac], self.originals.pop(mac, None)
+        if mac not in self.pictures or tag["hw"] not in tagimage.TYPES:
+            return
+        before = self.pictures[mac].version
+        if original:
+            write_atomic(self.image_path(mac), convert_picture(
+                *original, tag.get("rotate", 0), tag.get("invert", 0) == 1, self._kind(mac)))
+        self._encode(mac)
+        if self.pictures[mac].version != before:
+            tag["delivered"] = ""
 
     def save(self) -> None:
         with self.lock:
@@ -158,6 +181,7 @@ class Store:
             del self.tags[mac]
             self.pictures.pop(mac, None)
             self.commands.pop(mac, None)
+            self.originals.pop(mac, None)
             self.image_path(mac).unlink(missing_ok=True)
             self.shown_path(mac).unlink(missing_ok=True)
             self.save()
@@ -166,10 +190,14 @@ class Store:
 
     def set_picture(self, mac: str, picture: bytes, dither: bool = True, mode: int = CONTENT_IMAGE) -> None:
         with self.lock:
-            tag = dict(self.tags[mac])
-        png = convert_picture(picture, dither, tag.get("rotate", 0), tag.get("invert", 0) == 1)
+            tag, kind = dict(self.tags[mac]), self._kind(mac)
+        png = convert_picture(picture, dither, tag.get("rotate", 0), tag.get("invert", 0) == 1, kind)
         with self.lock:
             tag = self.tags[mac]
+            if "hw" not in tag:
+                self.originals[mac] = picture, dither
+            else:
+                self.originals.pop(mac, None)
             write_atomic(self.image_path(mac), png)
             self._encode(mac)
             tag.update(delivered="", mode=mode)
@@ -207,13 +235,17 @@ class Store:
         with self.lock:
             for item in found:
                 try:
-                    if int(item.get("hwType", -1)) != CHROMA29:
+                    hw = int(item.get("hwType", -1))
+                    if hw not in tagimage.TYPES:
                         raise ValueError
                     mac = clean_mac(str(item["mac"]))
                 except (ValueError, TypeError):
                     skipped += 1
                     continue
                 tag = self.tags.setdefault(mac, {"name": "", "delivered": ""})
+                if "hw" not in tag:
+                    tag["hw"] = hw
+                    self._refit(mac)
                 tag["name"] = clean_name(item.get("alias")) or tag["name"]
                 if clean_name(item.get("room")):
                     tag["room"] = clean_name(item["room"])
@@ -229,7 +261,7 @@ class Store:
         with self.lock:
             out = {mac: p for mac, p in self.pictures.items()
                    if self.tags[mac]["delivered"] != p.version.hex()
-                   and self.tags[mac].get("hw", CHROMA29) == CHROMA29}
+                   and self.tags[mac].get("hw", tagimage.DEFAULT) in tagimage.TYPES}
             out.update(self.commands)
             return out
 
@@ -247,9 +279,11 @@ class Store:
                 return
             tag.update(seen=int(time.time()), rssi=rssi, lqi=lqi)
             if full:
-                if full["hw"] != tag.get("hw", CHROMA29):
-                    self.changed.set()
+                changed = full["hw"] != tag.get("hw", tagimage.DEFAULT)
                 tag.update(full)
+                self.originals.pop(mac, None) if not changed else self._refit(mac)
+                if changed:
+                    self.changed.set()
             self.unsaved = True
         self.history.checkin(mac, rssi, full["battery_mv"] if full else None)
         self.notify(mac)
@@ -272,26 +306,29 @@ class Store:
     def raw(self, mac: str) -> bytes:
         """The picture as the original serves it: always both colour planes."""
         with self.lock:
-            return self.pictures[mac].data.ljust(tagimage.WIDTH * tagimage.HEIGHT // 4, b"\0")
+            return self.pictures[mac].data.ljust(self._kind(mac).width * self._kind(mac).height // 4, b"\0")
 
     def record(self, mac: str) -> dict:
         """One tag as the original's /get_db shows it (fillNode in tag_db.cpp)."""
         with self.lock:
             tag, picture = self.tags[mac], self.pictures.get(mac)
             pending = (mac in self.commands) + bool(picture and tag["delivered"] != picture.version.hex())
-            seen = tag.get("seen", 0)
+            seen, hw, kind = tag.get("seen", 0), tag.get("hw", tagimage.DEFAULT), self._kind(mac)
             return {
                 "mac": mac, "hash": picture.version.hex() + "0" * 16 if picture else "0" * 32, "lastseen": seen,
                 "nextupdate": 3216153600, "nextcheckin": seen + 60 if seen else 0, "pending": pending,
                 "alias": tag["name"], "contentMode": tag.get("mode", CONTENT_IMAGE) if picture else CONTENT_NONE,
                 "LQI": tag.get("lqi", 0), "RSSI": tag.get("rssi", 0), "temperature": tag.get("temperature", 0),
-                "batteryMv": tag.get("battery_mv", 0), "hwType": tag.get("hw", CHROMA29),
+                "batteryMv": tag.get("battery_mv", 0), "hwType": hw,
                 "wakeupReason": tag.get("wakeup", 0), "capabilities": tag.get("caps", 0), "modecfgjson": "",
                 "isexternal": False, "apip": "0.0.0.0", "rotate": tag.get("rotate", 0), "lut": tag.get("lut", 0),
                 "invert": tag.get("invert", 0), "updatecount": tag.get("updates", 0),
                 "updatelast": tag.get("sent_at", 0), "ch": tag.get("channel", 0), "ver": tag.get("version", 0),
                 "imgtype": tagimage.RAW_2BPP if picture else 0, "imgcrc": -1,
-                "room": tag.get("room", ""), "shown": tag.get("shown", ""),  # only this server has these
+                # only this server has these
+                "room": tag.get("room", ""), "shown": tag.get("shown", ""), "width": kind.width, "height": kind.height,
+                "accent": kind.accent_name, "supported": hw in tagimage.TYPES,
+                "model": "" if "hw" not in tag else kind.name if hw in tagimage.TYPES else f"Type {hw:02X}",
             }
 
     def records(self) -> list[dict]:

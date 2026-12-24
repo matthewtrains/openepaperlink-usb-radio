@@ -12,7 +12,7 @@ from store import Store
 
 log = logging.getLogger("radio")
 TTL_MIN = 7 * 24 * 60  # the radio offers a picture this long, then says so and gets it again
-PRELOAD = 20  # pictures kept in the radio's memory; it asks for the others when a tag wants them
+PRELOAD = 190_000  # bytes of pictures kept in the radio's memory; it asks for the others when a tag wants them
 SAVE_S = 60
 
 
@@ -114,14 +114,16 @@ class RadioService(threading.Thread):
         for mac in [m for m in self.offered if m not in waiting]:
             radio.cancel(v2.parse_mac(mac))
             del self.offered[mac]
+        loaded = sum(len(waiting[m].data) for m in self.offered)
         for mac, offer in waiting.items():
             if self.offered.get(mac) == offer.version:
                 continue
             radio.set_pending(v2.parse_mac(mac), offer.version, len(offer.data), offer.kind, TTL_MIN, offer.arg)
             self.offered[mac] = offer.version
-            if len(self.offered) <= PRELOAD:
+            if loaded + len(offer.data) <= PRELOAD:
                 try:
                     radio.send_data(offer.version, offer.data)
+                    loaded += len(offer.data)
                 except v2.Refused as err:  # the radio asks again when the tag wants it
                     log.info("not stored in advance: %s", err)
 

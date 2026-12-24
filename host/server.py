@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 
 import history
 import oepl_usb
+import tagimage
 import updates
 from radioservice import RadioService
 from store import COMMANDS, CONTENT_IMAGE, Store, clean_mac, clean_name
@@ -41,10 +42,6 @@ SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": s
 UPDATE_CHECK_S = 24 * 3600
 SETTLE_S, CONFIRM_S = 10, 90  # an updated version has this long to reach the radio
 QUIET_S = 3600  # without a check-in for this long, a tag counts as gone quiet
-CHROMA29_TYPE = {
-    "version": 3, "name": "Chroma29 2.9\"", "width": 296, "height": 128, "rotatebuffer": 1, "bpp": 2,
-    "colortable": {"white": [255, 255, 255], "black": [0, 0, 0], "red": [255, 0, 0]},
-    "shortlut": 0, "contentids": [24, 25], "usetemplate": 0}
 log = logging.getLogger("web")
 
 
@@ -226,9 +223,11 @@ class Server:
             self.store.history.report, mac, days, self.config()["lowbatt"]))
 
     async def tag_type(self, request: web.Request) -> web.Response:
-        if request.match_info["type"].upper() != "82":
+        try:
+            kind = tagimage.TYPES[int(request.match_info["type"], 16)]
+        except (KeyError, ValueError):
             return web.Response(status=404)
-        return web.json_response(CHROMA29_TYPE)
+        return web.json_response(kind.as_json())
 
     def config(self) -> dict:
         channel = self.radio.channel if self.radio else self.store.config.get("subghzchannel", 0)
@@ -308,7 +307,7 @@ class Server:
         return web.Response(text="Ok, done")
 
     async def unsupported(self, _request) -> web.Response:
-        return web.Response(status=400, text="Not supported by this server or a Chroma29")
+        return web.Response(status=400, text="Not supported by this server")
 
     async def save_config(self, request: web.Request) -> web.Response:
         form = await request.post()

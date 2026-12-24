@@ -1,7 +1,7 @@
 "use strict";
 // The modern layout of the USB radio server. It uses the same addresses as OpenEPaperLink's own page.
 
-const QUIET_S = 3600, SILENT_S = 86400, W = 296, H = 128;
+const QUIET_S = 3600, SILENT_S = 86400;
 const $ = s => document.querySelector(s);
 const main = $("main");
 const tags = new Map();
@@ -115,15 +115,17 @@ const problems = t => [
 	t.wakeupReason === 0xFE && ["restarted after a crash", "Reported at its last full check-in"],
 	t.wakeupReason === 0xE0 && ["refused a firmware update", ""]].filter(Boolean);
 
+const ratio = t => `aspect-ratio:${t.width} / ${t.height}`;
 /** which: "now" is on the tag, "next" is waiting; without it, the best the server has */
 function eink(t, which) {
 	const kept = t.shown && which !== "next";
 	const version = kept ? t.shown : newest(t);
+	const style = which ? ratio(t) : "";  // in a list all tags get the same space
 	if (config.preview === 0) return h("span", { class: "eink" }, "Pictures are off in Settings");
 	if (!kept && which === "now" && hasPicture(t)) return h("span", { class: "eink" }, "Not known. This tag was last updated before the server kept a copy.");
 	if (!kept && !hasPicture(t)) return h("span", { class: "eink" }, "No picture yet");
-	return h("span", { class: "eink" }, h("img", {
-		src: `${kept ? "shown" : "picture"}/${t.mac}.png?${version}`, alt: "", width: W, height: H,
+	return h("span", { class: "eink", style }, h("img", {
+		src: `${kept ? "shown" : "picture"}/${t.mac}.png?${version}`, alt: "", width: t.width, height: t.height,
 		onerror: e => e.target.replaceWith("The picture could not be loaded") }));
 }
 
@@ -191,7 +193,7 @@ const FILTERS = {
 	favorites: ["Favorites", t => favorites.has(t.mac)] };
 const CONTENT = { 0: "Not configured", 24: "External image", 25: "Home Assistant" };
 const content = t => CONTENT[t.contentMode] || "Other";
-const model = t => t.hwType === 0x82 ? 'Chroma29 2.9"' : "Type " + t.hwType.toString(16).toUpperCase();
+const model = t => t.model || "Not known yet";
 const GROUPS = {
 	room: ["Room", t => t.room || "No room"], model: ["Model", model], content: ["Content", content],
 	channel: ["Channel", t => t.ch ? "Channel " + t.ch : "Channel not known"], none: ["Nothing", () => "All tags"] };
@@ -377,13 +379,15 @@ document.addEventListener("keydown", e => {
 });
 
 function composer(mac) {
+	const t = tags.get(mac), W = t.width, H = t.height, k = Math.min(W / 296, H / 128);  // sizes below are for 296 x 128
+	const accent = t.accent === "yellow" ? "#ff0" : "#f00";
 	const canvas = h("canvas", { width: W, height: H, "aria-label": "Preview of the picture to send" });
 	const c = canvas.getContext("2d");
 	const ink = h("canvas", { width: W, height: H }), pen = ink.getContext("2d");
 	let photo = null, drawn = false, color = "", from = null;
 	const text = id => $("#" + id)?.value.trim() || "";
 	const write = (words, x, y, size, weight, fill) => {
-		do c.font = `${weight} ${size}px Archivo, Arial, sans-serif`; while (c.measureText(words).width > W - 2 * x && --size > 8);
+		do c.font = `${weight} ${size}px Archivo, Arial, sans-serif`; while (c.measureText(words).width > W - 2 * x && (size -= k) > 8);
 		c.fillStyle = fill;
 		c.fillText(words, x, y);
 	};
@@ -391,17 +395,17 @@ function composer(mac) {
 		c.fillStyle = "#fff";
 		c.fillRect(0, 0, W, H);
 		if (photo) {
-			const k = Math.min(W / photo.width, H / photo.height), w = photo.width * k, high = photo.height * k;
+			const fit = Math.min(W / photo.width, H / photo.height), w = photo.width * fit, high = photo.height * fit;
 			c.drawImage(photo, (W - w) / 2, (H - high) / 2, w, high);
 		}
 		c.textBaseline = "middle";
 		if (text("phead")) {
-			c.fillStyle = "#f00";
-			c.fillRect(0, 0, W, 36);
-			write(text("phead"), 10, 19, 24, 700, "#fff");
+			c.fillStyle = accent;
+			c.fillRect(0, 0, W, 36 * k);
+			write(text("phead"), 10 * k, 19 * k, 24 * k, 700, accent === "#ff0" ? "#000" : "#fff");
 		}
-		write(text("pvalue"), 10, 69, 50, 700, "#000");
-		write(text("psub"), 10, 111, 18, 600, "#000");
+		write(text("pvalue"), 10 * k, 36 * k + (H - 36 * k) * 0.36, 50 * k, 700, "#000");
+		write(text("psub"), 10 * k, H - 17 * k, 18 * k, 600, "#000");
 		c.drawImage(ink, 0, 0);
 	};
 	const clear = () => {
@@ -426,7 +430,7 @@ function composer(mac) {
 		if (!from) return;
 		const to = at(e);
 		pen.strokeStyle = color;
-		pen.lineWidth = color === "#fff" ? 12 : 4;
+		pen.lineWidth = (color === "#fff" ? 12 : 4) * k;
 		pen.lineCap = "round";
 		pen.beginPath();
 		pen.moveTo(...from);
@@ -462,12 +466,12 @@ function composer(mac) {
 	document.fonts?.load("700 24px Archivo").then(() => canvas.isConnected && draw()).catch(() => {});
 	return h("form", { onsubmit: send, "aria-label": "Send a picture" },
 		h("div", { class: "fields" }, field("phead", "Title", 40), field("pvalue", "Large text", 30), field("psub", "Small text", 60)),
-		h("div", { class: "shell composer" }, h("div", { class: "eink" }, canvas)),
+		h("div", { class: "shell composer" }, h("div", { class: "eink", style: ratio(t) }, canvas)),
 		h("div", { class: "row", style: "margin-top:12px;align-items:end" }, h("button", { class: "main" }, "Send to tag"),
 			h("button", { type: "button", onclick: () => file.click() }, "Choose a picture"), file,
 			h("div", { style: "width:150px" }, h("label", { for: "pen", style: "font-size:14px" }, "Draw with"), (() => {
 				const s = h("select", { id: "pen", onchange: () => { color = s.value; canvas.classList.toggle("pen", !!color); } },
-					[["", "Nothing"], ["#000", "Black"], ["#f00", "Red"], ["#fff", "White"]].map(([v, t]) => h("option", { value: v }, t)));
+					[["", "Nothing"], ["#000", "Black"], [accent, t.accent === "yellow" ? "Yellow" : "Red"], ["#fff", "White"]].map(([v, t]) => h("option", { value: v }, t)));
 				return s;
 			})()), h("button", { type: "button", onclick: clear }, "Start over")));
 }
@@ -674,7 +678,7 @@ function tagPage(mac) {
 			return [h("h1", {}, title(t)), h("p", { class: "soft" }, t.room || "No room"), facts([["Status", h("div", { class: "labels" }, status(t))], ["Last seen", ago(t.lastseen)],
 				["Picture updated", ago(t.updatelast)], ["Pictures received", t.updatecount], ["Signal", unseen(t) ? "Not known" : t.RSSI + " dBm"], ["Battery", volts(t) ? (volts(t) / 1000).toFixed(2) + " V" : "Not known"],
 				["Temperature", unseen(t) ? "Not known" : `${t.temperature} °C (${Math.round(t.temperature * 1.8 + 32)} °F)`],
-				["Content", content(t)], ["Channel", t.ch || "Not known"], ["Model", `${model(t)}, ${W} × ${H}`], ["Tag firmware", t.ver ? t.ver.toString(16).toUpperCase().padStart(4, "0") : "Not known"], ["Address", t.mac]])];
+				["Content", content(t)], ["Channel", t.ch || "Not known"], ["Model", t.model ? t.supported ? `${t.model}, ${t.width} × ${t.height}` : `${t.model}, not supported` : "Not known until it reports its type"], ["Tag firmware", t.ver ? t.ver.toString(16).toUpperCase().padStart(4, "0") : "Not known"], ["Address", t.mac]])];
 		}), h("div", { class: "row", style: "margin-top:20px" }, ACTIONS.map(([name, go]) => h("button", { type: "button", onclick: () => go(mac) }, name)),
 			h("button", { type: "button", onclick: async () => {
 				if (await ask("Reset this tag's own settings?", "The tag goes back to its firmware's default settings. Its name and picture on the server stay.", "Reset")) command(mac, "reset", "Reset waiting." + NEXT);

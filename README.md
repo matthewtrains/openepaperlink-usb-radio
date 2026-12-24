@@ -16,12 +16,24 @@ or installation needed.
 Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + CC1101  ->  tags
 ```
 
-> **Early version.** It works with real Chroma29 tags, but it is new and has not run for long. It is an
+> **Early version.** It works with real 2.9" tags, but it is new and has not run for long. It is an
 > independent project based on OpenEPaperLink, not an official part of it.
 
 ## What works
 
-- **Tags:** Chroma29 (296x128, black/white/red, hardware type 0x82) with OpenEPaperLink firmware. No other type.
+- **Tags:** every sub-GHz tag type of OpenEPaperLink, with its firmware on the tag. The server gets the type from the
+  tag and uses the right size and colors.
+
+  | Size | Pixels | Third color | OpenEPaperLink's name | Type | Tried on a real tag |
+  |---|---|---|---|---|---|
+  | 2.1" | 212 × 104 | yellow | Chroma21 | 85 | not yet |
+  | 2.9" | 296 × 128 | red | Chroma29 | 82 | **yes** |
+  | 4.2" | 400 × 300 | red | Chroma42 | 83 | not yet |
+  | 5.8" | 600 × 448 | red | Chroma60 | 84 | not yet |
+  | 7.4" | 640 × 384 | red | Chroma 7.4" | 80 | not yet |
+  | 7.4" | 800 × 480 | red | Chroma Aeon 74 | 81 | not yet |
+
+  The others pass with simulated tags only. If you have one, please report how it goes.
 - **Overhauled web page:** a new modern layout, and the default. It groups tags by room, edits them, sends text,
   pictures or drawings, and lists recent activity. It clearly marks tags with an update waiting, and shows what is
   on a tag next to what is waiting. A button switches to OpenEPaperLink's original page and back.
@@ -37,7 +49,9 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 ## What does not
 
 - The access point's own content (weather, calendar, clock and so on). Draw it in Home Assistant instead.
-- 2.4 GHz and Bluetooth tags, LED flashing, tag firmware updates.
+- Tags that use 2.4 GHz or Bluetooth, such as those from Solum, Hanshow and Gicisky. OpenEPaperLink supports them, but the
+  CC1101 radio used here cannot reach those frequencies.
+- LED flashing and tag firmware updates.
 - Finding new tags by itself: the radio answers only the tags on the list, so add each one by its MAC address.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
@@ -90,10 +104,10 @@ In `host/`, after `pip install -r requirements.txt`:
 python oepl_usb.py ports
 python oepl_usb.py check  --port PORT
 python oepl_usb.py listen --port PORT --channel 203
-python oepl_usb.py send   --port PORT --channel 203 --repeat 1 --mac TAG_MAC
+python oepl_usb.py send   --port PORT --channel 203 --repeat 1 --mac TAG_MAC --type 82
 ```
 
-`check` tests USB and every wire with the radio off, and `listen` never transmits. Channels 100-105 are
+`--type` is the tag's type from the table above. `check` tests USB and every wire with the radio off, and `listen` never transmits. Channels 100-105 are
 868 MHz and 200-205 are 915 MHz. **Use only the ones allowed in your country.** The old access point's settings
 page shows which one your tags use.
 

@@ -8,38 +8,43 @@ const started = now();
 
 // --- sample tags ----------------------------------------------------------------------------------
 
-function draw(title, big, small, accent = true) {
-	const c = document.createElement("canvas");
-	[c.width, c.height] = [296, 128];
+const TYPES = {  // the tag types the server supports: name, size, third color
+	0x80: ['Chroma 7.4"', 640, 384, "red"], 0x82: ['Chroma29 2.9"', 296, 128, "red"], 0x83: ['Chroma42 4.2"', 400, 300, "red"],
+	0x84: ['Chroma60 5.8"', 600, 448, "red"], 0x85: ['Chroma21 2.1"', 212, 104, "yellow"] };
+const typed = hw => ({ hwType: hw, model: TYPES[hw][0], width: TYPES[hw][1], height: TYPES[hw][2], accent: TYPES[hw][3], supported: true });
+function draw(title, big, small, accent, hw) {
+	const c = document.createElement("canvas"), [, wide, high, third] = TYPES[hw], k = Math.min(wide / 296, high / 128), low = high / k;
+	[c.width, c.height] = [wide, high];
 	const p = c.getContext("2d");
-	p.fillStyle = "#fff"; p.fillRect(0, 0, 296, 128);
-	p.fillStyle = accent ? "#f00" : "#000"; p.fillRect(0, 0, 296, 34);
+	p.fillStyle = "#fff"; p.fillRect(0, 0, wide, high);
+	p.scale(k, k);
+	p.fillStyle = accent ? third : "#000"; p.fillRect(0, 0, wide / k, 34);
 	p.textBaseline = "middle";
-	p.fillStyle = "#fff"; p.font = "700 21px Archivo, 'Segoe UI', sans-serif"; p.fillText(title, 10, 18, 276);
-	p.fillStyle = "#000"; p.font = "700 44px Archivo, 'Segoe UI', sans-serif"; p.fillText(big, 10, 70, 276);
-	p.font = "500 17px Archivo, 'Segoe UI', sans-serif"; p.fillText(small, 10, 110, 276);
+	p.fillStyle = accent && third === "yellow" ? "#000" : "#fff"; p.font = "700 21px Archivo, 'Segoe UI', sans-serif"; p.fillText(title, 10, 18, 276);
+	p.fillStyle = "#000"; p.font = "700 44px Archivo, 'Segoe UI', sans-serif"; p.fillText(big, 10, 34 + (low - 34) * 0.38, 276);
+	p.font = "500 17px Archivo, 'Segoe UI', sans-serif"; p.fillText(small, 10, low - 18, 276);
 	return c.toDataURL("image/png");
 }
 const pictures = new Map();  // "shown" or "picture" + address -> the picture
 const tags = new Map();
-const SAMPLES = [  // name, room, title, large, small, signal, battery, seconds since last seen
+const SAMPLES = [  // name, room, title, large, small, signal, battery, seconds since last seen, type
 	["Fridge", "Kitchen", "Fridge", "36.4 °F", "Door closed", -58, 2950, 20],
 	["Freezer", "Kitchen", "Freezer", "0.2 °F", "Since 7:10 AM", -71, 2360, 35],
-	["Menu", "Kitchen", "Tonight", "Tacos", "Tomorrow: soup", -62, 2900, 12],
-	["Spool 1", "Workshop", "PLA", "Red", "640 g left", -66, 3010, 41],
-	["Spool 2", "Workshop", "PETG", "Gray", "210 g left", -74, 2880, 8],
+	["Menu", "Kitchen", "Tonight", "Tacos", "Tomorrow: soup", -62, 2900, 12, 0x83],
+	["Spool 1", "Workshop", "PLA", "Red", "640 g left", -66, 3010, 41, 0x85],
+	["Spool 2", "Workshop", "PETG", "Gray", "210 g left", -74, 2880, 8, 0x85],
 	["Dryer", "Workshop", "Filament dryer", "18 %", "2 h 40 min to go", -69, 2760, 27],
-	["Meeting room", "Office", "Meeting room", "Free", "Next: 2:00 PM", -80, 2820, 50],
+	["Meeting room", "Office", "Meeting room", "Free", "Next: 2:00 PM", -80, 2820, 50, 0x80],
 	["Trash day", "Hallway", "Pickup", "Friday", "Trash and recycling", -64, 2990, 30],
 	["Garage", "Garage", "Garage", "Closed", "Checked 6:00 PM", -91, 2610, 9400],
 	["New tag", "", "", "", "", 0, 0, 0]];
-SAMPLES.forEach(([name, room, title, big, small, rssi, mv, age], i) => {
+SAMPLES.forEach(([name, room, title, big, small, rssi, mv, age, hw = 0x82], i) => {
 	const mac = "446709000000D0" + String(i + 1).padStart(2, "0"), version = title ? hex() : "0".repeat(16), t = now();
 	tags.set(mac, { mac, hash: version + "0".repeat(16), lastseen: age && t - age, nextupdate: 3216153600, nextcheckin: age && t + 60, pending: 0, alias: name,
-		contentMode: title ? 24 : 0, LQI: 0, RSSI: rssi, temperature: age ? 21 : 0, batteryMv: mv, hwType: 0x82, wakeupReason: 0, capabilities: 0, modecfgjson: "", isexternal: false,
+		contentMode: title ? 24 : 0, LQI: 0, RSSI: rssi, temperature: age ? 21 : 0, batteryMv: mv, ...typed(hw), ...(age ? {} : { model: "" }), wakeupReason: 0, capabilities: 0, modecfgjson: "", isexternal: false,
 		apip: "0.0.0.0", rotate: 0, lut: 0, invert: 0, updatecount: age ? 12 + i : 0, updatelast: age && t - 600 - i * 700, ch: age ? 203 : 0, ver: age ? 0x17 : 0, imgtype: 0, imgcrc: -1, room, shown: title ? version : "" });
-	if (title) for (const kind of ["shown", "picture"]) pictures.set(kind + mac, draw(title, big, small, i % 3 !== 1));
-	if (name === "Garage") newPicture(mac, draw("Garage", "Open", "Since 6:42 PM"));  // waits, as the tag is out of reach
+	if (title) for (const kind of ["shown", "picture"]) pictures.set(kind + mac, draw(title, big, small, i % 3 !== 1, hw));
+	if (name === "Garage") newPicture(mac, draw("Garage", "Open", "Since 6:42 PM", true, hw));  // waits, as the tag is out of reach
 });
 function newPicture(mac, picture) {
 	const t = tags.get(mac);
@@ -59,7 +64,7 @@ function checkin(mac) {
 	const t = tags.get(mac);
 	if (!t) return;
 	if (!t.lastseen) {
-		Object.assign(t, { batteryMv: 3000, temperature: 21, ch: 203, ver: 0x17, RSSI: -67 });
+		Object.assign(t, { ...typed(0x82), batteryMv: 3000, temperature: 21, ch: 203, ver: 0x17, RSSI: -67 });
 		note(`${t.alias || mac} checked in for the first time`);
 	}
 	Object.assign(t, { lastseen: now(), nextcheckin: now() + 60, RSSI: Math.max(-95, Math.min(-45, t.RSSI + Math.round(Math.random() * 4 - 2))) });
@@ -149,7 +154,7 @@ async function answer(path, form) {
 		const id = String(field("mac") || "").toUpperCase().replace(/[^0-9A-F]/g, "");
 		if (id.length !== 16) throw new Error("the address needs 16 characters, 0-9 and A-F");
 		if (tags.has(id)) throw new Error("this tag is already on the list");
-		tags.set(id, { ...tags.values().next().value, mac: id, alias: clean(field("alias")), room: clean(field("room")), hash: "0".repeat(32), shown: "", lastseen: 0, nextcheckin: 0, pending: 0, contentMode: 0, RSSI: 0, batteryMv: 0, temperature: 0, updatecount: 0, updatelast: 0, ch: 0, ver: 0 });
+		tags.set(id, { ...tags.values().next().value, mac: id, ...typed(0x82), model: "", alias: clean(field("alias")), room: clean(field("room")), hash: "0".repeat(32), shown: "", lastseen: 0, nextcheckin: 0, pending: 0, contentMode: 0, RSSI: 0, batteryMv: 0, temperature: 0, updatecount: 0, updatelast: 0, ch: 0, ver: 0 });
 		note(`${clean(field("alias")) || id} was added`);
 		setTimeout(() => checkin(id), 8000);
 		return "Tag added";

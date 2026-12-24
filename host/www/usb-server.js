@@ -37,7 +37,7 @@ window.addEventListener("load", () => {
 {
 	const draw = drawCanvas;
 
-	// The picture is stored the way the tag's display is wired, on its side for a Chroma29
+	// The picture is stored the way the tag's display is wired, on its side for the small tags
 	const drawUpright = (buffer, target, hwtype, mac) => {
 		const stored = document.createElement("canvas");
 		draw(buffer, stored, hwtype, mac);

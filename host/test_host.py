@@ -153,6 +153,24 @@ class Images(unittest.TestCase):
         kind, data = tagimage.encode(Image.new("RGB", (296, 128), "black"))
         self.assertEqual((kind, data), (0x20, b"\xff" * 4736))
 
+    def test_every_type_matches_access_point(self):
+        """Against quantizeImage(): turned for the types with rotatebuffer 1, rows filled up to whole bytes."""
+        for kind in tagimage.TYPES.values():
+            img = Image.new("RGB", kind.size, "white")
+            for i in range(0, kind.width * kind.height, 37):
+                img.putpixel((i % kind.width, i // kind.width), kind.palette[1 + i % 2])
+            wide, high = kind.size[::-1] if kind.sideways else kind.size
+            row, px = (wide + 7) // 8, img.load()
+            planes = [bytearray(row * high), bytearray(row * high)]
+            for y in range(high):
+                for x in range(wide):
+                    v = px[(kind.width - 1 - y, x) if kind.sideways else (x, y)]
+                    if v != tagimage.WHITE:
+                        planes[kind.palette.index(v) - 1][y * row + x // 8] |= 0x80 >> (x % 8)
+            with self.subTest(kind.name):
+                self.assertEqual(tagimage.encode(img, kind), (0x21, bytes(planes[0] + planes[1])))
+                self.assertEqual(tagimage.test_image(1, "now", kind=kind).size, kind.size)
+
     def test_test_images_differ(self):
         a, b = (tagimage.encode(tagimage.test_image(n, "now"))[1] for n in (1, 2))
         self.assertEqual(len(a), 9472)

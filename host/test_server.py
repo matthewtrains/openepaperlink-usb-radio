@@ -24,12 +24,13 @@ import tagimage
 import v2link as v2
 from test_host import FakeRadio
 
-A, B = "4467090000000001", "4467090000000002"
+A, B, C = "4467090000000001", "4467090000000002", "4467090000000003"
 logging.disable(logging.CRITICAL)
 
 
 class FakeSite(FakeRadio):
     """A radio with tags that check in all the time; keeps what they receive."""
+    hw = {}  # tag -> its type, when it is not the usual one
 
     def __init__(self, tags=(A, B), cache_blocks=64):
         super().__init__()
@@ -90,7 +91,7 @@ class FakeSite(FakeRadio):
     def _checkin(self, mac):
         offer = self.offers.get(mac)
         kind = offer[20] if offer else 0
-        adr = struct.pack("<BBbbHBBBHBB", 0, 0, 0, 21, 2950, 0x82, 0, 0, 0x17, 203, 0) + bytes(8)
+        adr = struct.pack("<BBbbHBBBHBB", 0, 0, 0, 21, 2950, self.hw.get(mac, 0x82), 0, 0, 0x17, 203, 0) + bytes(8)
         self.events.append((v2.CHECKIN, mac + bytes(4) + struct.pack("<bB", -55, 200) + bytes(4) + b"\0" +
                             (offer[8:16] if offer else bytes(8)) + bytes([kind]) + adr))
         if not offer:
@@ -276,13 +277,52 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({g[0] for g in self.radios[0].got}), 60)
         self.assertEqual(len({g[2] for g in self.radios[0].got}), 60)
 
+    async def test_every_tag_type(self):
+        """A picture sent before the server knows the type is made again from the original once the tag has said it."""
+        FakeSite.hw = {v2.parse_mac(f"44670900000000{hw:02X}"): hw for hw in tagimage.TYPES}
+        self.addCleanup(setattr, FakeSite, "hw", {})
+        await self.halt()
+        self.radios.clear()
+        await self.start(tags=[v2.format_mac(mac) for mac in FakeSite.hw], cache_blocks=20)  # less than one 7.4" picture
+        original = Image.new("RGB", (1200, 700), "white")
+        original.paste((0, 0, 0), (0, 0, 600, 350))
+        for hw, kind in tagimage.TYPES.items():
+            original.paste(kind.accent, (600, 350, 1200, 700))
+            self.store.add(f"44670900000000{hw:02X}")
+            self.store.set_picture(f"44670900000000{hw:02X}", self.png(original), dither=False)
+        await self.until(lambda: all(r["model"] and not r["pending"] for r in self.store.records()), 25)
+        got = {mac: (dtype, data) for mac, dtype, data in self.radios[0].got}  # the last one each tag took
+        for hw, kind in tagimage.TYPES.items():
+            mac = f"44670900000000{hw:02X}"
+            with self.subTest(kind.name):
+                record = self.store.record(mac)
+                self.assertEqual((record["hwType"], record["model"], record["width"], record["height"]), (hw, kind.name, *kind.size))
+                original.paste(kind.accent, (600, 350, 1200, 700))
+                expected = Image.open(io.BytesIO(store_module.convert_picture(self.png(original), False, 0, False, kind)))
+                self.assertEqual(got[mac], tagimage.encode(expected, kind))
+                self.assertEqual(len(self.store.raw(mac)), kind.width * kind.height // 4)
+                seen = await self.client.get_tag_type(hw)
+                self.assertEqual((seen.width, seen.height), kind.size)
+
+    async def test_other_radio_types_get_nothing(self):
+        FakeSite.hw = {v2.parse_mac(A): 0x33}
+        self.addCleanup(setattr, FakeSite, "hw", {})
+        self.store.add(A)
+        await self.until(lambda: self.store.record(A)["model"] == "Type 33")
+        self.assertFalse(self.store.record(A)["supported"])
+        self.store.set_picture(A, self.png(picture()))
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.radios[0].got, [])
+
     async def test_old_tag_list(self):
-        old = [[{"mac": A, "alias": "<b>Kitchen</b>", "hwType": 0x82}], [{"mac": B, "alias": "Other", "hwType": 0x33}]]
+        old = [[{"mac": A, "alias": "<b>Kitchen</b>", "hwType": 0x82}], [{"mac": B, "alias": "Other", "hwType": 0x33},
+                                                                              {"mac": C, "alias": "Big", "hwType": 0x83}]]
         form = aiohttp.FormData()
         form.add_field("file", json.dumps(old).encode(), filename="tagDB.json")
         async with self.http.post(f"http://{self.host}/restore_db", data=form) as r:
-            self.assertEqual((r.status, await r.text()), (200, "1 tag(s) added or updated, 1 skipped"))
+            self.assertEqual((r.status, await r.text()), (200, "2 tag(s) added or updated, 1 skipped"))
         self.assertEqual(self.store.record(A)["alias"], "bKitchen/b")
+        self.assertEqual(self.store.record(C)["width"], 400)
         async with self.http.get(f"http://{self.host}/backup_db") as r:
             self.assertEqual((await r.json(content_type=None))[0][0]["mac"], A)
 
