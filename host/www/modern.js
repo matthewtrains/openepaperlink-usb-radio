@@ -722,7 +722,49 @@ const ZONES = [["UTC0", "UTC"], ["EST5EDT,M3.2.0,M11.1.0", "Eastern Time"], ["CS
 	["AEST-10AEDT,M10.1.0,M4.1.0/3", "Melbourne, Sydney, Hobart"], ["NZST-12NZDT,M9.5.0,M4.1.0/3", "New Zealand"], ["BRT3", "Sao Paulo"], ["UTC+3", "Argentina"], ["CST+6", "Central America"]];
 
 let update = null;  // what the server says about its version
-const loadUpdate = async () => { update = await getJson("updates").catch(() => null); refresh(); };
+const loadUpdate = async () => {
+	update = await getJson("updates").catch(() => null);
+	refresh();
+	if (!update) return;
+	const link = $("#version");
+	link.textContent = "Version " + update.version;
+	link.hidden = false;
+	if (!update.unproven && update.note === `Updated to version ${update.version}.` && load("celebrated", "") !== update.version) {
+		keep("celebrated", update.version);
+		toast(update.note);
+		confetti();
+	}
+};
+
+/** A successful update is worth a party, once in each browser. */
+function confetti() {
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	const canvas = h("canvas", { class: "confetti", "aria-hidden": "true" }), paint = canvas.getContext("2d");
+	const wide = canvas.width = innerWidth, high = canvas.height = innerHeight;
+	document.body.append(canvas);
+	const colors = ["#ffc933", "#e8453c", "#5590ee", "#5fd38a", "#f0f1ee"];
+	const bits = Array.from({ length: 160 }, (_, i) => ({ x: i % 2 ? 0 : wide, y: high * 0.75, vx: (i % 2 ? 1 : -1) * (0.15 + Math.random() * 0.75) * Math.min(wide, 1100), vy: -(0.6 + Math.random() * 0.9) * high,
+		size: 6 + Math.random() * 7, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 14, color: colors[i % colors.length] }));
+	const start = performance.now(), LASTS = 4;
+	const frame = at => {
+		const t = Math.max(0, (at - start) / 1000);
+		paint.clearRect(0, 0, wide, high);
+		if (t > LASTS) return canvas.remove();
+		paint.globalAlpha = Math.min(1, LASTS - t);
+		for (const b of bits) {
+			const slow = (1 - Math.exp(-1.4 * t)) / 1.4;  // the air slows them down
+			paint.save();
+			paint.translate(b.x + b.vx * slow, b.y + b.vy * slow + 0.16 * high * t * t);
+			paint.rotate(b.turn + b.spin * t);
+			paint.fillStyle = b.color;
+			paint.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 * Math.abs(Math.cos(b.turn + 5 * t)) + 1);
+			paint.restore();
+		}
+		requestAnimationFrame(frame);
+	};
+	requestAnimationFrame(frame);
+	setTimeout(() => canvas.remove(), (LASTS + 2) * 1000);  // also when the tab is in the background
+}
 
 /** Waits until the server is back after a change of version, then loads the page that belongs to it. */
 async function awaitVersion(old) {
@@ -773,8 +815,8 @@ function updateSection() {
 		box.replaceChildren(...[
 			line("Version " + update.version, h("span", { "aria-live": "polite" }, state), h("button", { type: "button", disabled: off, onclick: check }, "Check now")),
 			update.note && h("p", { class: "soft" }, update.note),
-			l?.newer && h("div", { class: "setting" }, h("div", {}, "What is new in " + l.version, h("small", { class: "notes" }, l.notes || "The release has no description.")),
-				h("button", { type: "button", class: "main", disabled: off || update.unproven || undefined, onclick: install }, "Update now")),
+			l && (l.newer || l.version === update.version) && h("div", { class: "setting" }, h("div", {}, "What is new in " + l.version, h("small", { class: "notes" }, l.notes || "The release has no description.")),
+				l.newer && h("button", { type: "button", class: "main", disabled: off || update.unproven || undefined, onclick: install }, "Update now")),
 			update.previous && line("Go back to version " + update.previous, "If something does not work as before", h("button", { type: "button", disabled: off, onclick: undo }, "Go back")),
 		].filter(Boolean));
 	};
@@ -784,7 +826,11 @@ function updateSection() {
 		if (update?.unproven && box.isConnected) setTimeout(reload, 4000);
 	};
 	draw();
-	reload();
+	reload().then(async () => {
+		if (!update || update.latest) return;  // a server that just started has not looked yet
+		await fetch("update_check", { method: "POST" }).catch(() => null);
+		reload();
+	});
 	return [h("h2", {}, "Updates"), box];
 }
 
@@ -881,7 +927,7 @@ function route(force) {
 	refresh();
 	if (moved) scrollTo(0, 0);
 	if (hash === "settings/updates") $("#updates")?.previousElementSibling.scrollIntoView();
-	if (page === "home") loadUpdate();
+	if (page === "home" || !update) loadUpdate();
 	if (page === "home" || page === "activity" || page === "radio") loadExtras();
 }
 addEventListener("hashchange", route);

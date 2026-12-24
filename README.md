@@ -38,7 +38,8 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 - Finding new tags by itself: the radio answers only the tags on the list, so add each one by its MAC address.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
-Not tested yet: range, long running, and many tags at once on a real radio (60 simulated tags pass).
+Tested for 23 hours with 17 real tags: the radio had no errors. Tags heard at about -80 dBm or weaker missed many
+check-ins. Not tested yet: more real tags at once (60 simulated tags pass).
 
 ## Parts
 
