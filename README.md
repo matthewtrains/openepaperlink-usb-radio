@@ -53,7 +53,7 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 - The access point's own content (weather, calendar, clock and so on). Draw it in Home Assistant instead.
 - Tags that use 2.4 GHz or Bluetooth, such as those from Solum, Hanshow and Gicisky. OpenEPaperLink supports them, but the
   CC1101 radio used here cannot reach those frequencies.
-- LED flashing and tag firmware updates.
+- Flashing a tag's LED, and updating a tag's own firmware over the air. Neither is needed for normal use.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
 Tested for 24 hours with 17 real tags: the radio had no errors. Tags heard at about -80 dBm or weaker missed many
@@ -65,8 +65,10 @@ check-ins. Not tested yet: more real tags at once (60 simulated tags pass).
   Used here: [this board on AliExpress](https://www.aliexpress.us/item/3256807133391305.html), N16R8 version.
 - CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board,
   [this one on eBay](https://www.ebay.com/itm/144715454017).
+- Optional: 0.96 inch OLED screen, 128 × 64, I2C, 4 pins (SSD1306), and four more Dupont wires. **The firmware does not
+  support it yet**, so do not buy it just for this.
 
-The case was designed around these two. The links are not sponsored, and listings can change, so check the version before
+The case was designed around this board and module. The links are not sponsored, and listings can change, so check the version before
 buying.
 
 ![The ESP32-S3 and the CC1101 module, connected with eight Dupont wires](docs/wiring.png)
