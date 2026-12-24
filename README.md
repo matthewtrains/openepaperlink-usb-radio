@@ -7,7 +7,10 @@ included, and the Home Assistant integration works with it.
 > **AI disclaimer:** this project was modified using AI, and the changes have not been reviewed by a human.
 > Use it at your own risk.
 
-![3D-printed case](docs/case.png)
+**[Try the demo](https://matthewtrains.github.io/openepaperlink-usb-radio/demo/)**: click through the web page in your browser, with made-up tags. No hardware
+or installation needed.
+
+![The assembled 3D-printed case](docs/case.png)
 
 ```
 Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + CC1101  ->  tags
@@ -117,6 +120,10 @@ A tag that lost its access point looks for one about once an hour. Taking its ba
 makes it search at once.
 
 ## Case
+
+![The case taken apart, with dimensions in millimeters](docs/case-exploded.png)
+
+Assembled it is 134.5 × 33.8 × 38 mm, or 98 mm high with the mast.
 
 `case/` has files for printing. Print `1-fit-test` first: board sizes differ between sellers, and these were
 partly estimated from photos. No part needs supports.
