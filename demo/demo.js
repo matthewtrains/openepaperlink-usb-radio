@@ -59,7 +59,8 @@ const note = (text, bad = false) => events.push({ time: now(), text, bad });
 note("The radio is online");
 let page = null;
 const tell = message => page?.onmessage?.({ data: JSON.stringify(message) });
-const sys = () => ({ currtime: now(), heap: 0, recordcount: tags.size, dbsize: 0, littlefsfree: 2 ** 30, apstate: 1, runstate: 2, rssi: 0, wifistatus: 3, wifissid: "", uptime: now() - started, lowbattcount: 0, timeoutcount: 0 });
+const december25 = () => location.search === "?christmas" || new Date().getMonth() === 11 && new Date().getDate() === 25;
+const sys = () => ({ holiday: +config.holidays && december25() ? "christmas" : "", currtime: now(), heap: 0, recordcount: tags.size, dbsize: 0, littlefsfree: 2 ** 30, apstate: 1, runstate: 2, rssi: 0, wifistatus: 3, wifissid: "", uptime: now() - started, lowbattcount: 0, timeoutcount: 0 });
 function checkin(mac) {
 	const t = tags.get(mac);
 	if (!t) return;
@@ -95,7 +96,7 @@ function wait(mac) {
 
 // --- answers --------------------------------------------------------------------------------------
 
-const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", screen: 0, screen_layout: 0, screen_light: 1, screen_night: 1, screen_from: "22:00", screen_to: "07:00", screen_sending: 1, screen_waiting: 1, screen_checkin: 1, repo: "", lowbatt: 2400, subghzchannel: 203, lock: 0, apstate: "1" };
+const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", screen: 0, screen_layout: 0, screen_light: 1, screen_night: 1, screen_from: "22:00", screen_to: "07:00", screen_sending: 1, screen_waiting: 1, screen_checkin: 1, holidays: 1, repo: "", lowbatt: 2400, subghzchannel: 203, lock: 0, apstate: "1" };
 const STEPS = { 1: 1, 7: 1, 30: 6, 365: 24 };
 function history(mac, days) {
 	const t = tags.get(mac), step = STEPS[days], hour = Math.floor(now() / 3600), start = (Math.floor(hour / step) - days * 24 / step + 1) * step;

@@ -157,6 +157,7 @@ class Server:
         return {"currtime": now, "heap": 0, "recordcount": len(tags), "dbsize": len(json.dumps(tags)),
                 "littlefsfree": fs.f_bavail * fs.f_frsize if fs else 1 << 30, "apstate": self.ap_state(), "runstate": 2,
                 "rssi": 0, "wifistatus": 3, "wifissid": "", "uptime": int(now - self.started), "lowbattcount": 0,
+                "holiday": screen.holiday(self.store.config, now),
                 "timeoutcount": sum(1 for t in tags if t["lastseen"] and now - t["lastseen"] > 3600)}
 
     async def ticker(self) -> None:

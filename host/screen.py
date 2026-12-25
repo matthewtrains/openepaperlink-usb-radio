@@ -6,6 +6,7 @@ import datetime
 import functools
 import io
 import logging
+import math
 import re
 import struct
 import time
@@ -21,9 +22,10 @@ HORIZONTAL, HORIZONTAL_FLIPPED, VERTICAL, VERTICAL_FLIPPED = range(4)
 SAME, DIM, DARK = range(3)
 # What the settings page can change; kept with the other settings in config.json
 DEFAULTS = {"screen": 0, "screen_layout": HORIZONTAL, "screen_light": 1, "screen_night": DIM, "screen_from": "22:00",
-            "screen_to": "07:00", "screen_checkin": 1, "screen_sending": 1, "screen_waiting": 1}
+            "screen_to": "07:00", "screen_checkin": 1, "screen_sending": 1, "screen_waiting": 1,
+            "holidays": 1}  # the last one is for the web page too
 CHOICES = {"screen": 2, "screen_layout": 4, "screen_light": 3, "screen_night": 3, "screen_checkin": 2,
-           "screen_sending": 2, "screen_waiting": 2}
+           "screen_sending": 2, "screen_waiting": 2, "holidays": 2}
 CONTRAST = [0x10, 0x60, 0xCF]
 NIGHT_CONTRAST = 1
 CYCLE_S, PAGE_S = 60, 6  # once in a cycle, the other pages take a turn this long
@@ -41,6 +43,70 @@ FONT = bytes.fromhex(
     "00087e090218a4a49c787f0804047800447d40002040403d007f1028440000417f40007c047804787c080404783844444438"
     "fc1824241818242418fc7c08040408485454542404043f44243c4040207c1c2040201c3c4030403c44281028444c9090907c"
     "4464544c44")
+
+# For Christmas, as rows of pixels
+TREE = """\
+.......#.......
+......###......
+.......#.......
+......###......
+.....##.##.....
+....#######....
+.....#####.....
+....###.###....
+...##.######...
+..##########...
+....########...
+...###.#####...
+..########.###.
+.###.#########.
+......###......
+......###......"""
+SLEIGH = """\
+##...####.......
+##..######......
+###.######...##.
+###########...##
+#############.##
+.##############.
+..############..
+...#.......#..#.
+################"""
+REINDEER = """\
+.......#.#.#
+........###.
+........##..
+........####
+.########...
+#########...
+.#######....
+.#.....#....
+.#.....#...."""
+HOUSE = """\
+......##..##.
+.....######..
+....########.
+...##########
+..###########
+.############
+..##########.
+..##..##..##.
+..##..##..##.
+..#####..###.
+..#####..###.
+..#####..###."""
+GIFT = """\
+...##...##...
+..#..#.#..#..
+...##.#.##...
+#############
+#....###....#
+#############
+.#...###...#.
+.#...###...#.
+.#...###...#.
+.#...###...#.
+.###########."""
 
 
 def clean_setting(key: str, value: str) -> int | str:
@@ -62,6 +128,18 @@ def zone(posix: str) -> datetime.tzinfo:
         return zoneinfo.ZoneInfo.from_file(io.BytesIO(block * 2 + b"\n" + posix.encode() + b"\n"))
     except (ValueError, UnicodeError):
         return datetime.timezone.utc
+
+
+def local(config: dict, when: float) -> datetime.datetime:
+    return datetime.datetime.fromtimestamp(when, zone(config.get("timezone", "UTC0")))
+
+
+def holiday(config: dict, now: float) -> str:
+    """"christmas", "eve" for the day before it, or empty."""
+    day = local(config, now)
+    if day.month != 12 or not config.get("holidays", DEFAULTS["holidays"]):
+        return ""
+    return {24: "eve", 25: "christmas"}.get(day.day, "")
 
 
 def plain(text: str) -> str:
@@ -158,6 +236,18 @@ class Page:
             self.draw.line((x, y + 3 + d, x + 2, y + 5 + d), fill=1)
             self.draw.line((x + 2, y + 5 + d, x + 7, y + d), fill=1)
 
+    def picture(self, x: int, y: int, rows: str) -> None:
+        for j, row in enumerate(rows.split("\n")):
+            for i, pixel in enumerate(row):
+                if pixel == "#":
+                    self.image.putpixel((x + i, y + j), 1)
+
+    def snow(self, start: int, end: int, depth: float) -> None:
+        """A heap of it on the ground, highest in the middle."""
+        for x in range(start, end):
+            high = round(depth * math.sin(math.pi * (x - start) / (end - start - 1)) * (0.85 + 0.15 * math.sin(0.9 * x)))
+            self.draw.line((x, self.height - 1 - high, x, self.height - 1), fill=1)
+
     def wire(self, layout: int) -> bytes:
         """As the SSD1306 has it: 8 rows of 128 columns, bit 0 at the top."""
         img = self.image
@@ -211,7 +301,7 @@ class Screen:
     # --- pages ---------------------------------------------------------------------------------
 
     def _local(self, when: float) -> datetime.datetime:
-        return datetime.datetime.fromtimestamp(when, zone(self.store.config.get("timezone", "UTC0")))
+        return local(self.store.config, when)
 
     def _time(self, when: float) -> str:
         return self._local(when).strftime("%H:%M")
@@ -231,13 +321,23 @@ class Screen:
         size, word = 2 if len(count) < 3 else 1, "tag" if count == "1" else "tags"
         wait = f"{min(999, len(waiting))} waiting" if waiting else "Up to date"
         clock = self._time(now)
-        if page.vertical:
+        festive = self.channel and holiday(self.store.config, now)  # not while something is wrong
+        if festive:
+            wait = f"{min(999, len(waiting))} gift{'s' * (len(waiting) != 1)}" if waiting else wait
+        if festive == "eve":
+            self._eve(page, now, wait)
+        elif page.vertical:
             page.head("OEPL")
             page.center(22 if size == 2 else 28, count, size)
             page.center(56, word)
             page.center(70, wait)
-            page.line(84)
-            page.center(89, channel)
+            if festive:
+                page.picture(24, 82, TREE)
+                for start in (0, 47):
+                    page.snow(start, start + 16, self._depth(now, 7))
+            else:
+                page.line(84)
+                page.center(89, channel)
             page.text(16, 103, "Server")
             page.tick(5, 103)
             page.center(116, clock)
@@ -246,17 +346,48 @@ class Screen:
             end = page.text(4, 18 if size == 2 else 24, count, doublings=size)
             page.text(max(58, end + 6), 19, word)
             page.text(max(58, end + 6), 31, wait)
-            page.line(51)
+            if festive:
+                page.picture(110, 13, TREE)
+                page.snow(50, 96, self._depth(now, 9))
+            else:
+                page.line(51)
             page.tick(2, 54)
             page.text(13, 54, "Server")
             page.text(page.width - 1, 54, clock, "right")
+
+    def _depth(self, now: float, most: int) -> float:
+        """The snow gets deeper through the day."""
+        clock = self._local(now)
+        return 1 + (most - 1) * (60 * clock.hour + clock.minute) / 1440
+
+    def _eve(self, page: Page, now: float, wait: str) -> None:
+        clock = self._local(now)
+        hours, minutes = divmod(1440 - 60 * clock.hour - clock.minute, 60)
+        left = [f"{hours}h", f"{minutes:02}m"] if hours else [f"{minutes}", "min"]
+        if page.vertical:
+            page.head("XMAS EVE")
+            page.picture(24, 15, TREE)
+            page.center(38, left[0], 1)
+            page.center(57, left[1], 1)
+            page.center(77, "until")
+            page.center(88, "Christmas")
+            page.center(102, wait)
+            page.center(116, self._time(now))
+        else:
+            page.head("CHRISTMAS EVE", self._time(now))
+            page.picture(2, 20, TREE)
+            page.picture(110, 20, TREE)
+            page.center(20, " ".join(left), 1)
+            page.center(41, "until Christmas")
+            page.center(54, wait)
 
     def _check_in(self, page: Page, now: float) -> None:
         tag, name = self.store.tags[self.last], self._name(self.last)
         rssi, battery = tag.get("rssi", 0), tag.get("battery_mv", 0)
         volts = f"{battery / 1000:.1f} V" if battery else ""
+        christmas = holiday(self.store.config, now) == "christmas"
         if page.vertical:
-            page.head("CHECK-IN")
+            page.head("HO HO HO!" if christmas else "CHECK-IN")
             lines = two_lines(name)
             page.center(15, self._time(tag["seen"]))
             for i, text in enumerate(lines):
@@ -270,7 +401,7 @@ class Screen:
             page.center(90, "Next")
             page.center(102, self._next(self.last, now))
         else:
-            page.head("LAST CHECK-IN", self._time(tag["seen"]))
+            page.head("HO HO HO!" if christmas else "LAST CHECK-IN", self._time(tag["seen"]))
             if len(plain(name)) <= 10:
                 page.text(2, 17, plain(name), doublings=1)
             else:
@@ -298,8 +429,48 @@ class Screen:
             page.bar(3, 31, 121, 12, s["part"])
             page.center(51, f"Part {s['block']} of {s['blocks']}")
 
+    def _sleigh(self, page: Page) -> None:
+        """Sending on Christmas: it is at the house when the tag has the whole picture."""
+        s = self.sending
+        name, percent, part = self._name(s["mac"]), f"{round(100 * s['part'])}%", f"{s['block']} of {s['blocks']}"
+        if s["part"] == 1:
+            page.head("DELIVERED")
+            if page.vertical:
+                page.picture(25, 24, GIFT)
+                for i, text in enumerate(two_lines(name)):
+                    page.center(48 + 12 * i, text)
+                page.center(86, "Merry")
+                page.center(98, "Christmas")
+            else:
+                page.center(15, cut(name, 20))
+                page.picture(6, 27, GIFT)
+                page.picture(108, 27, GIFT)
+                page.center(29, "is unwrapped")
+                page.center(50, "Merry Christmas!")
+        elif page.vertical:
+            page.head("SLEIGH")
+            for i, text in enumerate(two_lines(name)):
+                page.center(17 + 12 * i, text)
+            page.center(47, percent, 1)
+            page.picture(1 + int(30 * s["part"]), 76, SLEIGH)
+            page.picture(49, 73, HOUSE)
+            page.line(85)
+            page.center(97, "Part")
+            page.center(109, part)
+        else:
+            page.head("SLEIGH ON ITS WAY", percent)
+            page.center(14, cut(name, 20))
+            x = 1 + int(76 * s["part"])
+            page.picture(x, 34, SLEIGH)
+            page.draw.line((x + 16, 38, x + 20, 38), fill=1)
+            page.picture(x + 20, 34, REINDEER)
+            page.picture(112, 32, HOUSE)
+            page.line(44)
+            page.draw.point([(8, 28), (31, 25), (55, 29), (79, 25), (99, 28)], fill=1)
+            page.center(51, "Part " + part)
+
     def _waiting(self, page: Page, now: float, waiting: list[str]) -> None:
-        page.head("WAITING", str(min(999, len(waiting))))
+        page.head("GIFTS" if holiday(self.store.config, now) == "christmas" else "WAITING", str(min(999, len(waiting))))
         for i, mac in enumerate(waiting[:2]):
             when = self._next(mac, now)
             if page.vertical:
@@ -327,7 +498,7 @@ class Screen:
                 self.sending = None
             moment = now % CYCLE_S
             if self.sending and self.setting("screen_sending"):
-                self._sending(page)
+                self._sleigh(page) if holiday(self.store.config, now) == "christmas" else self._sending(page)
             elif self.setting("screen_checkin") and moment < PAGE_S and tags.get(self.last, {}).get("seen"):
                 self._check_in(page, now)
             elif self.setting("screen_waiting") and CYCLE_S / 2 <= moment < CYCLE_S / 2 + PAGE_S and waiting:

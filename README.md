@@ -43,6 +43,8 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
   click under Settings. It is tried out first, and the server goes back by itself if it does not start or loses the
   radio. This updates the server and its pages, not the ESP32.
 - **Home Assistant:** the OpenEPaperLink integration connects, and pictures sent from it reach a tag.
+- **Christmas:** on December 25 the page gets snow and a string of lights, one for each tag, lit while the radio hears it.
+  The optional screen joins in. Settings has a switch for it, and the [demo](https://matthewtrains.github.io/openepaperlink-usb-radio/demo/?christmas) shows it on any day.
 - **Commands:** reboot, scan, reset, refresh and clear.
 - **New tags:** a tag on the radio's channel joins the list by itself at its next check-in. Under Settings, New tags can
   be limited to tags that are just starting up, or switched off. You can also add a tag by its address.

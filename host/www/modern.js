@@ -148,6 +148,7 @@ function live(draw) {
 }
 function refresh() {
 	header();
+	decorate();
 	const key = document.activeElement?.dataset?.key;
 	for (const p of parts) {
 		const fresh = h("div", {}, p.draw());
@@ -175,6 +176,72 @@ function header() {
 		here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
 	}
 	document.title = $("#brand").textContent = config.alias || "OpenEPaperLink";
+}
+
+// --- Christmas ---------------------------------------------------------------------------------------
+
+const christmas = () => sys.holiday === "christmas" && config.holidays !== 0;
+const MOST_LIGHTS = 60;
+let lights = "";
+/** A light for each tag: it is lit while the radio hears the tag. */
+function decorate() {
+	const on = christmas() && loaded;
+	document.documentElement.classList.toggle("christmas", on);
+	let all = on ? sorted([...tags.values()]) : [];
+	const dark = t => unseen(t) || quiet(t);
+	if (all.length > MOST_LIGHTS) all = [...all.filter(dark), ...all.filter(t => !dark(t))].slice(0, MOST_LIGHTS);
+	const online = connected && sys.apstate === 1;
+	const fresh = h("div", {}, all.map((t, i) => {
+		const name = title(t) + (!online ? ": the radio is offline" : dark(t) ? ": not heard lately" : ": heard");
+		return h("a", { href: "#tag/" + t.mac, class: online && !dark(t) ? "lit" : "", title: name, "aria-label": name, "data-key": "light" + t.mac, style: `--n:${i % 4}` });
+	}));
+	if (fresh.innerHTML !== lights) {
+		lights = fresh.innerHTML;
+		const key = document.activeElement?.dataset?.key;
+		$("#lights").replaceChildren(...fresh.childNodes);
+		if (key?.startsWith("light")) document.querySelector(`[data-key="${key}"]`)?.focus();
+	}
+	if (on) snow();
+}
+
+let snowing = false;
+function snow() {
+	if (snowing || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	snowing = true;
+	const canvas = h("canvas", { class: "snow", "aria-hidden": "true" }), paint = canvas.getContext("2d");
+	document.body.append(canvas);
+	const flakes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), size: 1.2 + Math.random() * 2.2, speed: 14 + Math.random() * 26, sway: Math.random() * 6 }));
+	const frame = at => {
+		if (!christmas()) {
+			snowing = false;
+			return canvas.remove();
+		}
+		if (canvas.width !== innerWidth || canvas.height !== innerHeight) [canvas.width, canvas.height] = [innerWidth, innerHeight];
+		paint.clearRect(0, 0, canvas.width, canvas.height);
+		paint.fillStyle = document.documentElement.classList.contains("dark") ? "#dfe9f0" : "#8fa3b3";
+		for (const f of flakes) {
+			paint.beginPath();
+			paint.arc(f.x * canvas.width + 12 * Math.sin(at / 1400 + f.sway), (f.y * canvas.height + f.speed * at / 1000) % canvas.height, f.size, 0, 7);
+			paint.fill();
+		}
+		requestAnimationFrame(frame);
+	};
+	requestAnimationFrame(frame);
+}
+
+/** For the confetti's canvas, around its own center */
+function present(paint, size, color, ribbon) {
+	paint.fillStyle = color;
+	paint.fillRect(-size / 2, -size / 2, size, size);
+	paint.fillStyle = paint.strokeStyle = ribbon;
+	paint.fillRect(-size / 10, -size / 2, size / 5, size);
+	paint.fillRect(-size / 2, -size / 10, size, size / 5);
+	paint.lineWidth = size / 9;
+	for (const side of [-1, 1]) {
+		paint.beginPath();
+		paint.ellipse(side * size / 5, -size * 0.62, size / 5, size / 8, side * 0.5, 0, 7);
+		paint.stroke();
+	}
 }
 
 // --- pages -----------------------------------------------------------------------------------------
@@ -745,6 +812,7 @@ const loadUpdate = async () => {
 	if (!update.unproven && update.note === `Updated to version ${update.version}.` && load("celebrated", "") !== update.version) {
 		keep("celebrated", update.version);
 		toast(update.note);
+		for (let i = 0; i < 28 && sys.apstate === undefined; i++) await new Promise(r => setTimeout(r, 250));  // it says which day it is
 		confetti();
 	}
 };
@@ -756,7 +824,10 @@ function confetti() {
 	const wide = canvas.width = innerWidth, high = canvas.height = innerHeight;
 	document.body.append(canvas);
 	const colors = ["#ffc933", "#e8453c", "#5590ee", "#5fd38a", "#f0f1ee"];
-	const bits = Array.from({ length: 160 }, (_, i) => ({ x: i % 2 ? 0 : wide, y: high * 0.75, vx: (i % 2 ? 1 : -1) * (0.15 + Math.random() * 0.75) * Math.min(wide, 1100), vy: -(0.6 + Math.random() * 0.9) * high,
+	const gifts = christmas();
+	const bits = gifts ? Array.from({ length: 36 }, (_, i) => ({ x: Math.random() * wide, y: -40 - Math.random() * high * 0.9, vx: 0, vy: 0.35 * high,
+		size: 20 + Math.random() * 18, turn: Math.random() * 6, color: ["#d5281f", "#17693a", "#ffc933", "#5590ee"][i % 4], ribbon: ["#ffc933", "#f0f1ee", "#d5281f", "#f0f1ee"][i % 4] }))
+		: Array.from({ length: 160 }, (_, i) => ({ x: i % 2 ? 0 : wide, y: high * 0.75, vx: (i % 2 ? 1 : -1) * (0.15 + Math.random() * 0.75) * Math.min(wide, 1100), vy: -(0.6 + Math.random() * 0.9) * high,
 		size: 6 + Math.random() * 7, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 14, color: colors[i % colors.length] }));
 	const start = performance.now(), LASTS = 4;
 	const frame = at => {
@@ -768,9 +839,10 @@ function confetti() {
 			const slow = (1 - Math.exp(-1.4 * t)) / 1.4;  // the air slows them down
 			paint.save();
 			paint.translate(b.x + b.vx * slow, b.y + b.vy * slow + 0.16 * high * t * t);
-			paint.rotate(b.turn + b.spin * t);
+			paint.rotate(gifts ? 0.35 * Math.sin(b.turn + 2 * t) : b.turn + b.spin * t);
 			paint.fillStyle = b.color;
-			paint.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 * Math.abs(Math.cos(b.turn + 5 * t)) + 1);
+			if (gifts) present(paint, b.size, b.color, b.ribbon);
+			else paint.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 * Math.abs(Math.cos(b.turn + 5 * t)) + 1);
 			paint.restore();
 		}
 		requestAnimationFrame(frame);
@@ -931,6 +1003,7 @@ function settings() {
 			row("preview", "Tag pictures", "Show what each tag displays on these pages", [[1, "Show"], [0, "Hide"]]),
 			row("lowbatt", "Low battery warning", "Lists a tag under Needs a look below this", [2200, 2300, 2400, 2500, 2600].map(v => [v, (v / 1000).toFixed(1) + " V"])),
 			row("timezone", "Time zone", "For the clock on the screen, and kept for programs such as Home Assistant", ZONES),
+			row("holidays", "Holiday extras", "On December 24 and 25, on this page and the radio's screen", [[1, "On"], [0, "Off"]]),
 			h("details", {}, h("summary", {}, "Settings this server only stores"),
 				h("p", { class: "soft" }, "They are kept for programs that read them, such as Home Assistant. They change nothing on your tags, because the pictures come from elsewhere."),
 				row("language", "Content language", "", LANGUAGES), row("showtimestamp", "Time on pictures", "", yes))),

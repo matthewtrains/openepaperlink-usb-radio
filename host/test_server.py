@@ -2,6 +2,7 @@
 uses (py-oepl). Needs aiohttp and py-oepl: python3 -m unittest test_server"""
 
 import asyncio
+import datetime
 import io
 import json
 import logging
@@ -309,6 +310,38 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: not radio.shown[-1][1] & v2.SCREEN_ON)
         async with self.http.get(f"http://{self.host}/sysinfo") as r:
             self.assertEqual((await r.json())["screen"], "yes")
+
+    async def test_holidays(self):
+        config = {"timezone": "EST5EDT,M3.2.0,M11.1.0"}
+        at = lambda text: datetime.datetime.fromisoformat(text + "-05:00").timestamp()
+        for text, name in (("2026-12-23T23:59", ""), ("2026-12-24T00:00", "eve"), ("2026-12-25T00:00", "christmas"),
+                           ("2026-12-25T23:59", "christmas"), ("2026-12-26T00:00", ""), ("2026-11-25T12:00", "")):
+            self.assertEqual(screen.holiday(config, at(text)), name)
+        self.assertEqual(screen.holiday(config | {"holidays": 0}, at("2026-12-25T12:00")), "")
+        self.assertEqual((await self.post("save_apcfg", holidays="2"))[0], 400)
+        self.assertEqual((await self.post("save_apcfg", holidays="1", timezone=config["timezone"]))[0], 200)
+        self.assertIn(self.server.sys()["holiday"], ("", "eve", "christmas"))
+        for i in range(120):
+            self.store.add(f"44670900000002{i:02X}", "A name that is far too long for it")
+        drawn = screen.Screen(self.store)
+        drawn.last, drawn.channel = f"{0x4467090000000200:016X}", 203
+        self.store.tags[drawn.last] |= {"seen": at("2026-12-25T12:00"), "rssi": -100, "battery_mv": 3000}
+        waits = list(self.store.tags)
+        for layout in ("0", "2"):
+            await self.post("save_apcfg", screen_layout=layout)
+            for text in ("2026-12-24T00:00", "2026-12-24T23:59", "2026-12-25T00:00", "2026-12-25T23:59"):
+                for self.store.waiting in (lambda: [], lambda: waits):
+                    for second in (0, 15, 30):  # each page
+                        drawn.page(at(text) + second)
+                    for part in (0, 0.5, 0.999, 1.0):
+                        drawn.sending = {"mac": drawn.last, "blocks": 99, "block": 99, "part": part, "until": at(text) + 60}
+                        drawn.page(at(text))
+                    drawn.sending = None
+            plain = {}
+            for holidays in ("0", "1"):
+                await self.post("save_apcfg", holidays=holidays)
+                plain[holidays] = drawn.page(at("2026-12-25T12:00") + 15).wire(0)
+            self.assertNotEqual(plain["0"], plain["1"])
 
     async def test_new_tags_join_by_themselves(self):
         await self.halt()
