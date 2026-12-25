@@ -178,22 +178,42 @@ function header() {
 	document.title = $("#brand").textContent = config.alias || "OpenEPaperLink";
 }
 
-// --- Christmas ---------------------------------------------------------------------------------------
+// --- holidays ----------------------------------------------------------------------------------------
 
-const christmas = () => sys.holiday === "christmas" && config.holidays !== 0;
+let holidays = null;  // how each one looks, only loaded on such a day
+const festive = () => config.holidays !== 0 && config["holiday_" + sys.holiday] !== 0 && holidays?.[sys.holiday] || null;
 const MOST_LIGHTS = 60;
-let lights = "";
+let dressed = null, lights = "";
+
 /** A light for each tag: it is lit while the radio hears the tag. */
 function decorate() {
-	const on = christmas() && loaded;
-	document.documentElement.classList.toggle("christmas", on);
-	let all = on ? sorted([...tags.values()]) : [];
+	if (sys.holiday && !sys.holiday.endsWith("_eve") && !holidays) {
+		holidays = {};
+		getJson("holidays.json").then(all => { holidays = all; refresh(); }).catch(() => {});
+	}
+	const day = loaded ? festive() : null, root = document.documentElement;
+	if (day !== dressed) {
+		dressed = day;
+		root.classList.toggle("holiday", !!day);
+		root.classList.toggle("christmas", !!day && sys.holiday === "christmas");
+		if (day) {
+			const key = sys.holiday, set = (name, value) => root.style.setProperty("--" + name, value);
+			day.colors.forEach((color, i) => set("hang" + i, Decor.hanging(key, color)));
+			set("dark", Decor.hanging(key, "#6d736e"));
+			set("corner", Decor.corner(key, day.colors));
+			set("garland", Decor.garland(key));
+			$("#look").textContent = Decor.look(key);
+			$("#scene").innerHTML = Decor.scene(key);
+		} else $("#look").textContent = $("#scene").innerHTML = "";
+	}
+	let all = day ? sorted([...tags.values()]) : [];
 	const dark = t => unseen(t) || quiet(t);
 	if (all.length > MOST_LIGHTS) all = [...all.filter(dark), ...all.filter(t => !dark(t))].slice(0, MOST_LIGHTS);
 	const online = connected && sys.apstate === 1;
 	const fresh = h("div", {}, all.map((t, i) => {
-		const name = title(t) + (!online ? ": the radio is offline" : dark(t) ? ": not heard lately" : ": heard");
-		return h("a", { href: "#tag/" + t.mac, class: online && !dark(t) ? "lit" : "", title: name, "aria-label": name, "data-key": "light" + t.mac, style: `--n:${i % 4}` });
+		const name = title(t) + (!online ? ": the radio is offline" : dark(t) ? ": not heard lately" : ": heard"), color = i % day.colors.length;
+		return h("a", { href: "#tag/" + t.mac, class: online && !dark(t) ? "lit" : "", title: name, "aria-label": name, "data-key": "light" + t.mac,
+			style: `--n:${i % 4};--c:${day.colors[color]};--hang:var(--hang${color})` });
 	}));
 	if (fresh.innerHTML !== lights) {
 		lights = fresh.innerHTML;
@@ -201,32 +221,32 @@ function decorate() {
 		$("#lights").replaceChildren(...fresh.childNodes);
 		if (key?.startsWith("light")) document.querySelector(`[data-key="${key}"]`)?.focus();
 	}
-	if (on) snow();
+	if (day) move(day);
 }
 
-let snowing = false;
-function snow() {
-	if (snowing || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-	snowing = true;
-	const canvas = h("canvas", { class: "snow", "aria-hidden": "true" }), paint = canvas.getContext("2d");
-	document.body.append(canvas);
-	const flakes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), size: 1.2 + Math.random() * 2.2, speed: 14 + Math.random() * 26, sway: Math.random() * 6 }));
-	const frame = at => {
-		if (!christmas()) {
-			snowing = false;
-			return canvas.remove();
-		}
-		if (canvas.width !== innerWidth || canvas.height !== innerHeight) [canvas.width, canvas.height] = [innerWidth, innerHeight];
-		paint.clearRect(0, 0, canvas.width, canvas.height);
-		paint.fillStyle = document.documentElement.classList.contains("dark") ? "#dfe9f0" : "#8fa3b3";
-		for (const f of flakes) {
-			paint.beginPath();
-			paint.arc(f.x * canvas.width + 12 * Math.sin(at / 1400 + f.sway), (f.y * canvas.height + f.speed * at / 1000) % canvas.height, f.size, 0, 7);
-			paint.fill();
-		}
-		requestAnimationFrame(frame);
-	};
-	requestAnimationFrame(frame);
+/** The large picture next to the headline */
+function holidayPicture() {
+	const day = festive();
+	return day && h("img", { class: "festive", src: day.picture ||= Decor.picture(sys.holiday), alt: day.name });
+}
+
+function putShape(paint, path, x, y, size, turn, color) {
+	paint.save();
+	paint.translate(x, y);
+	paint.rotate(turn);
+	paint.scale(size, size);
+	paint.translate(-12, -12);
+	paint.fillStyle = color;
+	paint.fill(path);
+	paint.restore();
+}
+
+/** What moves all day is in effects.js. */
+let moving = false;
+function move(day) {
+	if (moving || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	moving = true;
+	startEffects(sys.holiday, day, () => festive() === day, () => { moving = false; soon(); }, toast);
 }
 
 /** For the confetti's canvas, around its own center */
@@ -300,9 +320,9 @@ function homeContent() {
 		const more = issues.length - 5;
 		return [
 			h("section", { class: "split" },
-				h("div", {}, h("h1", { class: "headline" }, `${ok} of ${plural(all.length, "tag")} ${ok === 1 ? "is" : "are"} up to date`),
+				h("div", { class: "head" }, h("div", {}, h("h1", { class: "headline" }, `${ok} of ${plural(all.length, "tag")} ${ok === 1 ? "is" : "are"} up to date`),
 					h("p", { class: "big soft", style: "margin-top:14px" }, [wait && `${plural(wait, "tag has", "tags have")} an update waiting.`,
-						lost && `${plural(lost, "tag has", "tags have")} gone quiet.`].filter(Boolean).join(" "))),
+						lost && `${plural(lost, "tag has", "tags have")} gone quiet.`].filter(Boolean).join(" "))), holidayPicture()),
 				h("div", {}, h("h2", {}, "Needs a look"), h("div", { class: "list" },
 					issues.slice(0, 5).map(([what, detail, action, go], i) => h("div", {}, h("div", {}, h("b", {}, what), h("small", {}, detail)),
 						h("button", { type: "button", onclick: go, "data-key": "issue" + i, "aria-label": action + ": " + what }, action))),
@@ -801,6 +821,8 @@ function ownZone() {
 	});
 }
 
+const HOLIDAYS = [["newyear", "New Year"], ["valentine", "Valentine's Day"], ["patrick", "St. Patrick's Day"], ["easter", "Easter"], ["july", "Fourth of July"], ["halloween", "Halloween"], ["thanks", "Thanksgiving"], ["christmas", "Christmas"]];
+
 let update = null;  // what the server says about its version
 const loadUpdate = async () => {
 	update = await getJson("updates").catch(() => null);
@@ -813,6 +835,7 @@ const loadUpdate = async () => {
 		keep("celebrated", update.version);
 		toast(update.note);
 		for (let i = 0; i < 28 && sys.apstate === undefined; i++) await new Promise(r => setTimeout(r, 250));  // it says which day it is
+		if (sys.holiday && !holidays) await new Promise(r => setTimeout(r, 1000));
 		confetti();
 	}
 };
@@ -824,9 +847,9 @@ function confetti() {
 	const wide = canvas.width = innerWidth, high = canvas.height = innerHeight;
 	document.body.append(canvas);
 	const colors = ["#ffc933", "#e8453c", "#5590ee", "#5fd38a", "#f0f1ee"];
-	const gifts = christmas();
-	const bits = gifts ? Array.from({ length: 36 }, (_, i) => ({ x: Math.random() * wide, y: -40 - Math.random() * high * 0.9, vx: 0, vy: 0.35 * high,
-		size: 20 + Math.random() * 18, turn: Math.random() * 6, color: ["#d5281f", "#17693a", "#ffc933", "#5590ee"][i % 4], ribbon: ["#ffc933", "#f0f1ee", "#d5281f", "#f0f1ee"][i % 4] }))
+	const day = festive(), gifts = sys.holiday === "christmas", path = day && new Path2D(day.hang);
+	const bits = day ? Array.from({ length: 36 }, (_, i) => ({ x: Math.random() * wide, y: -40 - Math.random() * high * 0.9, vx: 0, vy: 0.35 * high,
+		size: 20 + Math.random() * 18, turn: Math.random() * 6, color: (gifts ? ["#d5281f", "#17693a", "#ffc933", "#5590ee"] : day.colors)[i % (gifts ? 4 : day.colors.length)], ribbon: ["#ffc933", "#f0f1ee", "#d5281f", "#f0f1ee"][i % 4] }))
 		: Array.from({ length: 160 }, (_, i) => ({ x: i % 2 ? 0 : wide, y: high * 0.75, vx: (i % 2 ? 1 : -1) * (0.15 + Math.random() * 0.75) * Math.min(wide, 1100), vy: -(0.6 + Math.random() * 0.9) * high,
 		size: 6 + Math.random() * 7, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 14, color: colors[i % colors.length] }));
 	const start = performance.now(), LASTS = 4;
@@ -839,9 +862,10 @@ function confetti() {
 			const slow = (1 - Math.exp(-1.4 * t)) / 1.4;  // the air slows them down
 			paint.save();
 			paint.translate(b.x + b.vx * slow, b.y + b.vy * slow + 0.16 * high * t * t);
-			paint.rotate(gifts ? 0.35 * Math.sin(b.turn + 2 * t) : b.turn + b.spin * t);
+			paint.rotate(day ? 0.35 * Math.sin(b.turn + 2 * t) : b.turn + b.spin * t);
 			paint.fillStyle = b.color;
-			if (gifts) present(paint, b.size, b.color, b.ribbon);
+			if (day && gifts) present(paint, b.size, b.color, b.ribbon);
+			else if (day) putShape(paint, path, 0, 0, b.size / 17, 0, b.color);
 			else paint.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 * Math.abs(Math.cos(b.turn + 5 * t)) + 1);
 			paint.restore();
 		}
@@ -966,6 +990,19 @@ function settings() {
 		toast(plural(n, "tag") + " removed.");
 	};
 	const yes = [[1, "On"], [0, "Off"]];
+	const holidayRows = () => {
+		const all = row("holidays", "Holiday extras", "This page and the radio's screen dress up for a day", yes);
+		const each = h("div", { class: "row holidays" }, HOLIDAYS.map(([key, name]) => {
+			const box = fields["holiday_" + key] = h("input", { type: "checkbox" });
+			box.checked = config["holiday_" + key] !== 0;
+			Object.defineProperty(box, "value", { get: () => box.checked ? "1" : "0" });
+			return h("label", { class: "check" }, box, name);
+		}));
+		const update = () => { each.hidden = fields.holidays.value === "0"; };
+		fields.holidays.onchange = update;
+		update();
+		return [all, each];
+	};
 	// its other settings only take up room while the screen is on
 	const screenSection = () => {
 		const missing = { no: "The radio finds no screen. Check its four wires.", "old firmware": "The radio's firmware is too old for a screen." };
@@ -1003,7 +1040,7 @@ function settings() {
 			row("preview", "Tag pictures", "Show what each tag displays on these pages", [[1, "Show"], [0, "Hide"]]),
 			row("lowbatt", "Low battery warning", "Lists a tag under Needs a look below this", [2200, 2300, 2400, 2500, 2600].map(v => [v, (v / 1000).toFixed(1) + " V"])),
 			row("timezone", "Time zone", "For the clock on the screen, and kept for programs such as Home Assistant", ZONES),
-			row("holidays", "Holiday extras", "On December 24 and 25, on this page and the radio's screen", [[1, "On"], [0, "Off"]]),
+			holidayRows(),
 			h("details", {}, h("summary", {}, "Settings this server only stores"),
 				h("p", { class: "soft" }, "They are kept for programs that read them, such as Home Assistant. They change nothing on your tags, because the pictures come from elsewhere."),
 				row("language", "Content language", "", LANGUAGES), row("showtimestamp", "Time on pictures", "", yes))),

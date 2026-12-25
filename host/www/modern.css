@@ -149,20 +149,38 @@ footer { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 28
 footer a { color: var(--soft); }
 .confetti { position: fixed; z-index: 7; inset: 0; pointer-events: none; }
 
-/* only on Christmas */
-#lights { display: flex; flex-wrap: wrap; }
-#lights a { position: relative; flex: 1 1 36px; height: 44px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 16' preserveAspectRatio='none'%3E%3Cpath d='M0 2Q20 18 40 2' fill='none' stroke='%233f7d55' stroke-width='2' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 16px no-repeat; }
-#lights a::before { content: ""; position: absolute; left: calc(50% - 3px); top: 8px; width: 6px; height: 6px; background: #3f7d55; }
-#lights a::after { content: ""; position: absolute; left: calc(50% - 7px); top: 13px; width: 14px; height: 20px; border-radius: 50% / 38% 38% 62% 62%; background: #565b57; box-shadow: inset 0 0 0 2px #868b87; }
-#lights .lit::after { background: var(--c); box-shadow: 0 0 10px var(--c); animation: glow 2.6s ease-in-out infinite; animation-delay: calc(var(--n) * -0.7s); }
-#lights a { --c: #e8453c; }
-#lights a:nth-child(4n+2) { --c: #ffc933; }
-#lights a:nth-child(4n+3) { --c: #35b06a; }
-#lights a:nth-child(4n) { --c: #5590ee; }
-@keyframes glow { 50% { opacity: 0.72; } }
-@media (prefers-reduced-motion: reduce) { #lights .lit::after { animation: none; } }
-.christmas #brand { position: relative; margin-left: 10px; }
-.christmas #brand::before { content: ""; position: absolute; left: -17px; top: -9px; width: 30px; height: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 22'%3E%3Cpath d='M4 17C6 5 15 0 24 6c3 2 4 5 4 8l-4-3c1 2 1 4 1 6z' fill='%23d5281f'/%3E%3Crect x='1' y='15' width='26' height='6' rx='3' fill='%23fff'/%3E%3Ccircle cx='27' cy='15' r='3' fill='%23fff'/%3E%3C/svg%3E") no-repeat; transform: rotate(-14deg); }
-.christmas .slot > div:first-child { position: relative; }
-.christmas .slot > div:first-child::before { content: ""; position: absolute; left: 3px; right: 3px; top: -10px; height: 20px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 12C4 5 20 5 34 6 54 1 74 6 92 4c22-4 40 3 58 1 20-3 42-1 47 7 2 6-6 7-9 3-4 7-12 5-15 0-8 3-14 1-20-1-7 6-15 4-20 0-15 3-26 1-38-1-7 7-18 5-22 0-12 4-24 2-34 0-6 6-14 5-18 0-7 5-20 5-19-1z' fill='%23fff' stroke='%239fb0bd' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; pointer-events: none; }
-.snow { position: fixed; z-index: -1; inset: 0; pointer-events: none; }
+/* only on holidays: the drawings are in decor.js */
+.holiday body { isolation: isolate; } /* keeps what is behind the page above its background, also when an extension colors that */
+#scene { position: fixed; z-index: -2; inset: 0; background: linear-gradient(var(--sky1), var(--sky2) 78%); pointer-events: none; }
+#scene:empty { display: none; }
+#scene svg { position: absolute; left: 0; bottom: 0; width: 100%; height: min(36vh, max(340px, 14vw)); }
+#scene .glow { animation: glow 3.4s ease-in-out infinite; }
+#lights { --u: clamp(1px, 0.055vw, 2px); display: flex; flex-wrap: wrap; }  /* larger in a very wide window */
+#lights a { position: relative; flex: 1 1 64px; height: calc(66 * var(--u)); container-type: inline-size; }
+#lights a::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(36 * var(--u)); background: var(--garland) 0 0 / 100% 100%; }
+@container (min-width: 170px) { #lights a::before { background-size: calc(100% / 3) 100%; } }  /* an odd number, so that the light hangs from the middle of one */
+@container (min-width: 480px) { #lights a::before { background-size: calc(100% / 5) 100%; } }
+@container (min-width: 900px) { #lights a::before { background-size: calc(100% / 11) 100%; } }
+@container (min-width: 1900px) { #lights a::before { background-size: calc(100% / 21) 100%; } }
+#lights a::after { content: ""; position: absolute; left: calc(50% - 20 * var(--u)); top: calc(14 * var(--u)); width: calc(40 * var(--u)); height: calc(52 * var(--u)); background: var(--dark) center / contain no-repeat; transform-origin: 50% 0; }
+#lights .lit::after { background-image: var(--hang); filter: drop-shadow(0 0 7px var(--c)); animation: swing 3.2s ease-in-out infinite; animation-delay: calc(var(--n) * -0.9s); }
+@keyframes swing { from, to { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes glow { 50% { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { #lights .lit::after, #scene .glow { animation: none; } }
+.holiday #brand { position: relative; margin-left: 10px; }
+.holiday #brand::before { content: ""; position: absolute; left: -19px; top: -12px; width: 24px; height: 28px; background: var(--hang0) center / contain no-repeat; transform: rotate(-14deg); }
+.christmas #brand::before { width: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 22'%3E%3Cpath d='M4 17C6 5 15 0 24 6c3 2 4 5 4 8l-4-3c1 2 1 4 1 6z' fill='%23d5281f'/%3E%3Crect x='1' y='15' width='26' height='6' rx='3' fill='%23fff'/%3E%3Ccircle cx='27' cy='15' r='3' fill='%23fff'/%3E%3C/svg%3E"); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.festive { flex: none; width: clamp(104px, 18vw, 200px); }
+.holidays { gap: 2px 22px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); justify-content: flex-start !important; }
+.holiday .slot > div:first-child { position: relative; }
+.holiday .slot > div:first-child::before { content: ""; position: absolute; z-index: 1; right: -12px; top: -20px; width: 84px; height: 54px; background: var(--corner) center / contain no-repeat; pointer-events: none; }
+.christmas:not(.piles) .slot > div:first-child::after { content: ""; position: absolute; left: 3px; right: 3px; top: -10px; height: 20px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 12C4 5 20 5 34 6 54 1 74 6 92 4c22-4 40 3 58 1 20-3 42-1 47 7 2 6-6 7-9 3-4 7-12 5-15 0-8 3-14 1-20-1-7 6-15 4-20 0-15 3-26 1-38-1-7 7-18 5-22 0-12 4-24 2-34 0-6 6-14 5-18 0-7 5-20 5-19-1z' fill='%23fff' stroke='%239fb0bd' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; pointer-events: none; }
+.holiday :is(.list, .settings, .fleet > *) { padding: 0 14px; border-radius: 8px; background: color-mix(in srgb, var(--card) 86%, transparent); }  /* readable in front of the scenery */
+.holiday .head .soft { color: var(--ink); }
+@media (max-width: 700px) { #scene svg { height: min(28vh, 240px); opacity: 0.5; } }
+.holiday .settings .list { padding: 0; background: none; }
+.holiday .settings { padding: 18px; }
+.holiday :is(.tag, .shell) { background: linear-gradient(var(--shell), var(--shell)) content-box, var(--frame); box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.falling { position: fixed; z-index: -1; inset: 0; pointer-events: none; }
+.falling.front { z-index: 4; }

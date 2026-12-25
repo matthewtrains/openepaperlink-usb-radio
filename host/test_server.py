@@ -314,13 +314,22 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
     async def test_holidays(self):
         config = {"timezone": "EST5EDT,M3.2.0,M11.1.0"}
         at = lambda text: datetime.datetime.fromisoformat(text + "-05:00").timestamp()
-        for text, name in (("2026-12-23T23:59", ""), ("2026-12-24T00:00", "eve"), ("2026-12-25T00:00", "christmas"),
-                           ("2026-12-25T23:59", "christmas"), ("2026-12-26T00:00", ""), ("2026-11-25T12:00", "")):
-            self.assertEqual(screen.holiday(config, at(text)), name)
+        for text, name in (("2026-12-23T23:59", ""), ("2026-12-24T00:00", "christmas_eve"), ("2026-12-25T00:00", "christmas"),
+                           ("2026-12-25T23:59", "christmas"), ("2026-12-26T00:00", ""), ("2026-11-25T12:00", ""),
+                           ("2026-12-31T12:00", "newyear_eve"), ("2027-01-01T12:00", "newyear"), ("2027-02-14T12:00", "valentine"),
+                           ("2027-03-17T12:00", "patrick"), ("2027-07-04T12:00", "july"), ("2027-10-31T12:00", "halloween"),
+                           ("2026-11-26T12:00", "thanks"), ("2027-11-25T12:00", "thanks"), ("2029-11-22T12:00", "thanks"),
+                           ("2028-11-23T12:00", "thanks"), ("2027-11-18T12:00", ""), ("2027-03-28T12:00", "easter"), ("2027-03-27T12:00", "")):
+            self.assertEqual(screen.holiday(config, at(text)), name, text)
+        for day in ("2024-03-31", "2025-04-20", "2026-04-05", "2028-04-16", "2029-04-01", "2038-04-25"):
+            self.assertEqual(str(screen.easter(int(day[:4]))), day)
         self.assertEqual(screen.holiday(config | {"holidays": 0}, at("2026-12-25T12:00")), "")
+        self.assertEqual(screen.holiday(config | {"holiday_christmas": 0}, at("2026-12-25T12:00")), "")
+        self.assertEqual(screen.holiday(config | {"holiday_christmas": 0}, at("2026-12-24T12:00")), "")
+        self.assertEqual((await self.post("save_apcfg", holiday_easter="2"))[0], 400)
         self.assertEqual((await self.post("save_apcfg", holidays="2"))[0], 400)
         self.assertEqual((await self.post("save_apcfg", holidays="1", timezone=config["timezone"]))[0], 200)
-        self.assertIn(self.server.sys()["holiday"], ("", "eve", "christmas"))
+        self.assertIn(self.server.sys()["holiday"].removesuffix("_eve"), ("", *screen.HOLIDAYS))
         for i in range(120):
             self.store.add(f"44670900000002{i:02X}", "A name that is far too long for it")
         drawn = screen.Screen(self.store)
@@ -329,7 +338,8 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         waits = list(self.store.tags)
         for layout in ("0", "2"):
             await self.post("save_apcfg", screen_layout=layout)
-            for text in ("2026-12-24T00:00", "2026-12-24T23:59", "2026-12-25T00:00", "2026-12-25T23:59"):
+            for text in (f"{day}T{time}" for time in ("00:00", "23:59") for day in (
+                    "2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-02-14", "2027-03-17", "2027-03-28", "2027-07-04", "2027-10-31", "2027-11-25")):
                 for self.store.waiting in (lambda: [], lambda: waits):
                     for second in (0, 15, 30):  # each page
                         drawn.page(at(text) + second)

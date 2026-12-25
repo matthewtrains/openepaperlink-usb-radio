@@ -59,8 +59,9 @@ const note = (text, bad = false) => events.push({ time: now(), text, bad });
 note("The radio is online");
 let page = null;
 const tell = message => page?.onmessage?.({ data: JSON.stringify(message) });
-const december25 = () => location.search === "?christmas" || new Date().getMonth() === 11 && new Date().getDate() === 25;
-const sys = () => ({ holiday: +config.holidays && december25() ? "christmas" : "", currtime: now(), heap: 0, recordcount: tags.size, dbsize: 0, littlefsfree: 2 ** 30, apstate: 1, runstate: 2, rssi: 0, wifistatus: 3, wifissid: "", uptime: now() - started, lowbattcount: 0, timeoutcount: 0 });
+const asked = new URLSearchParams(location.search);  // "?holiday=halloween" shows that one on any day
+const today = () => asked.get("holiday") || (asked.has("christmas") || new Date().getMonth() === 11 && new Date().getDate() === 25 ? "christmas" : "");
+const sys = () => ({ holiday: +config.holidays ? today() : "", currtime: now(), heap: 0, recordcount: tags.size, dbsize: 0, littlefsfree: 2 ** 30, apstate: 1, runstate: 2, rssi: 0, wifistatus: 3, wifissid: "", uptime: now() - started, lowbattcount: 0, timeoutcount: 0 });
 function checkin(mac) {
 	const t = tags.get(mac);
 	if (!t) return;
@@ -184,6 +185,7 @@ async function answer(path, form) {
 // --- in place of the server -----------------------------------------------------------------------
 
 window.fetch = async (path, options = {}) => {
+	if (path === "holidays.json") return realFetch(PAGE + path, options);
 	if (typeof path !== "string" || /^[a-z]+:|^\/|^\.\./i.test(path)) return realFetch(path, options);
 	try {
 		const reply = await answer(path, options.body);
@@ -220,8 +222,11 @@ addEventListener("click", e => {  // the only file the page downloads
 		document.head.append(link);
 	}
 	document.body.append(...[...real.body.children].filter(e => e.tagName !== "NOSCRIPT"));
-	const script = document.createElement("script");
-	script.src = PAGE + real.querySelector("script[src]").getAttribute("src");
-	document.body.append(script);
+	for (const { src } of [...real.querySelectorAll("script[src]")].map(s => ({ src: s.getAttribute("src") }))) {
+		const script = document.createElement("script");
+		script.async = false;  // in this order
+		script.src = PAGE + src;
+		document.body.append(script);
+	}
 })().catch(err => { document.querySelector("#demo span").textContent = "The demo could not be loaded: " + err.message; });
 })();
