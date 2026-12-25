@@ -725,6 +725,15 @@ const ZONES = [["UTC0", "UTC"], ["EST5EDT,M3.2.0,M11.1.0", "Eastern Time"], ["CS
 	["JST-9", "Tokyo"], ["ULAT-8", "Ulaanbaatar"], ["WST-8", "Perth"], ["EST-10", "Brisbane"], ["CST-9:30", "Darwin"], ["ACST-9:30ACDT,M10.1.0,M4.1.0/3", "Adelaide"],
 	["AEST-10AEDT,M10.1.0,M4.1.0/3", "Melbourne, Sydney, Hobart"], ["NZST-12NZDT,M9.5.0,M4.1.0/3", "New Zealand"], ["BRT3", "Sao Paulo"], ["UTC+3", "Argentina"], ["CST+6", "Central America"]];
 
+// the zone of this browser, found by its hours from UTC in winter and summer
+function ownZone() {
+	const [a, b] = [0, 6].map(m => new Date(new Date().getFullYear(), m, 1).getTimezoneOffset());
+	return ZONES.map(([z]) => z).find(z => {
+		const [, hours, minutes, dst] = z.match(/^[A-Z]+([+-]?\d+)(?::(\d+))?([A-Z]*)/);
+		return Math.sign(+hours || 1) * (Math.abs(hours) * 60 + +(minutes || 0)) === Math.max(a, b) && !!dst === (a !== b);
+	});
+}
+
 let update = null;  // what the server says about its version
 const loadUpdate = async () => {
 	update = await getJson("updates").catch(() => null);
@@ -843,8 +852,8 @@ function settings() {
 	const fields = {};
 	const row = (key, label, help, options) => {
 		const value = String(config[key]);
-		if (options && !options.some(([v]) => String(v) === value)) options = [[value, value], ...options];
-		const control = options ? h("select", { id: "s" + key }, options.map(([v, text]) => h("option", { value: v }, text))) : h("input", { id: "s" + key, maxlength: 60, autocomplete: "off" });
+		if (Array.isArray(options) && !options.some(([v]) => String(v) === value)) options = [[value, value], ...options];
+		const control = options === "time" ? h("input", { id: "s" + key, type: "time", required: true }) : options ? h("select", { id: "s" + key }, options.map(([v, text]) => h("option", { value: v }, text))) : h("input", { id: "s" + key, maxlength: 60, autocomplete: "off" });
 		control.value = value;
 		fields[key] = control;
 		return h("div", { class: "setting" }, h("label", { for: "s" + key }, label, help && h("small", {}, help)), h("div", { class: "control" }, control));
@@ -885,19 +894,50 @@ function settings() {
 		toast(plural(n, "tag") + " removed.");
 	};
 	const yes = [[1, "On"], [0, "Off"]];
+	// its other settings only take up room while the screen is on
+	const screenSection = () => {
+		const missing = { no: "The radio finds no screen. Check its four wires.", "old firmware": "The radio's firmware is too old for a screen." };
+		const toggle = fields.screen = h("input", { id: "sscreen", type: "checkbox", role: "switch", class: "switch" });
+		toggle.checked = config.screen === 1;
+		Object.defineProperty(toggle, "value", { get: () => toggle.checked ? "1" : "0" });  // as the other fields have it
+		const head = h("div", { class: "setting" }, h("label", { for: "sscreen" }, "Use the screen", h("small", {}, "The small display on the radio, if you added one")), toggle);
+		const state = h("p", { class: "bad", role: "status" });
+		const times = [row("screen_from", "Night starts", "", "time"), row("screen_to", "Night ends", "In the time zone above", "time")];
+		const more = h("div", {}, state,
+			row("screen_layout", "Layout", "Vertical has its top at the antenna", [[0, "Horizontal"], [1, "Horizontal, upside down"], [2, "Vertical"], [3, "Vertical, upside down"]]),
+			row("screen_light", "Brightness", "", [[0, "Low"], [1, "Medium"], [2, "High"]]),
+			row("screen_night", "At night", "", [[1, "Dim"], [2, "Turn off"], [0, "Same as by day"]]), times,
+			row("screen_sending", "Show pictures being sent", "Name and progress while a tag gets a picture", yes),
+			row("screen_waiting", "Show waiting tags", "A few seconds every minute, if any are waiting", yes),
+			row("screen_checkin", "Show the last check-in", "A few seconds every minute", yes));
+		const update = () => {
+			more.hidden = fields.screen.value !== "1";
+			for (const t of times) t.hidden = fields.screen_night.value === "0";
+		};
+		fields.screen_night.onchange = update;
+		fields.screen.onchange = () => {
+			update();
+			if (!more.hidden && fields.timezone.value === "UTC0") fields.timezone.value = ownZone() || "UTC0";  // nobody chose one yet
+		};
+		update();
+		getJson("sysinfo").then(i => { state.textContent = missing[i.screen] || ""; state.hidden = !state.textContent; }).catch(() => {});
+		return [h("h2", {}, "Screen"), h("div", { class: "ruled" }, head, more)];
+	};
 	return h("section", { class: "settings" }, h("h1", {}, "Settings"),
-		h("form", { class: "list", style: "margin-top:20px", onsubmit: save },
+		h("form", { onsubmit: save }, h("div", { class: "list", style: "margin-top:20px" },
 			row("alias", "Server name"),
 			row("subghzchannel", "Radio channel", "Use only channels allowed in your country", [[0, "Off"], ...Object.entries(MHZ).map(([c, f]) => [c, `${c}: ${f} MHz (${c < 200 ? "Europe" : "US"})`])]),
 			row("lock", "New tags", "Which tags join the list by themselves when the radio hears them", [[0, "Add all"], [2, "Add when starting up"], [1, "Do not add"]]),
 			row("preview", "Tag pictures", "Show what each tag displays on these pages", [[1, "Show"], [0, "Hide"]]),
 			row("lowbatt", "Low battery warning", "Lists a tag under Needs a look below this", [2200, 2300, 2400, 2500, 2600].map(v => [v, (v / 1000).toFixed(1) + " V"])),
+			row("timezone", "Time zone", "For the clock on the screen, and kept for programs such as Home Assistant", ZONES),
 			h("details", {}, h("summary", {}, "Settings this server only stores"),
 				h("p", { class: "soft" }, "They are kept for programs that read them, such as Home Assistant. They change nothing on your tags, because the pictures come from elsewhere."),
-				row("language", "Content language", "", LANGUAGES), row("timezone", "Time zone", "", ZONES), row("showtimestamp", "Time on pictures", "", yes)),
-			h("div", {}, h("button", { class: "main" }, "Save settings"))),
+				row("language", "Content language", "", LANGUAGES), row("showtimestamp", "Time on pictures", "", yes))),
+			screenSection(),
+			h("div", { style: "margin-top:16px" }, h("button", { class: "main" }, "Save settings"))),
 		h("h2", {}, "Tag list and server"),
-		h("div", { style: "margin-top:10px;border-top:2px solid var(--ink)" },
+		h("div", { class: "ruled" },
 			manage("Save the tag list", "Downloads tagDB.json with all names, rooms and addresses", "Download", "backup_db"),
 			manage("Restore from a file", "Adds the tags from a saved tagDB.json", "Choose file", () => file.click()), file,
 			manage("Restore from this browser", "Uses the copy this browser made when you last edited a tag", "Restore", async () => {
@@ -912,7 +952,7 @@ function settings() {
 			})),
 		updateSection(),
 		h("details", { style: "margin-top:26px" }, h("summary", {}, "What only an ESP32 access point has"),
-			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: 2.4 GHz channel, Bluetooth, data rate, status light and screen brightness, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
+			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: 2.4 GHz channel, Bluetooth, data rate, status light, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
 		h("p", { style: "margin-top:26px" }, h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink", rel: "noreferrer" }, "OpenEPaperLink on GitHub"), " and ", h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", rel: "noreferrer" }, "the wiki")));
 }
 

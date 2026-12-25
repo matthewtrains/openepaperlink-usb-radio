@@ -60,6 +60,10 @@ enum v2Type {  // values for v2Header.type
     V2_ALLOW_CLEAR = 0x09,
     V2_ALLOW_ADD = 0x0A,
     V2_ALLOW_REMOVE = 0x0B,
+    // only the USB radio, see V2_CAP_SCREEN
+    V2_SCREEN_DATA = 0x20,
+    V2_SCREEN_SHOW = 0x21,
+    V2_SCREEN_READ = 0x22,
     // radio -> S3, events
     V2_CHECKIN = 0x40,
     V2_DATA_NEEDED = 0x41,
@@ -93,6 +97,8 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_RESERVED_BAUD (1 << 4)  // reserved: 2 Mbaud only
 #define V2_CAP_LOG (1 << 5)
 #define V2_CAP_ALLOW_LIST (1 << 6)  // ALLOW_* and the lock bits in SET_CONFIG
+
+#define V2_CAP_SCREEN (1 << 7)      // SCREEN_*. Set with or without a screen connected
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -165,6 +171,37 @@ struct v2DataDrop {
 // Adding a MAC that is on the list, or removing one that is not, is no error. When the list is full,
 // ALLOW_ADD adds what fits and is answered with NAK NO_SLOT.
 #define V2_ALLOW_MAX_MACS (V2_CHUNK_MAX / 8)
+
+// The picture for the radio's own screen: 1024 bytes, 8 rows of 128 columns, bit 0 at the top. It goes
+// in parts with SCREEN_DATA and appears whole with SCREEN_SHOW. Leave its last row and column empty (as
+// seen by the user), since the radio moves it by a pixel now and then.
+struct v2ScreenData {
+    uint16_t offset;
+    uint8_t bytes[];  // 1..V2_CHUNK_MAX
+} __attribute__((packed));
+
+#define V2_SCREEN_ROTATION_MASK 0x03  // for the pictures that the radio draws without a computer
+#define V2_SCREEN_HORIZONTAL 0
+#define V2_SCREEN_HORIZONTAL_FLIPPED 1
+#define V2_SCREEN_VERTICAL 2  // the top is at the end of the antenna
+#define V2_SCREEN_VERTICAL_FLIPPED 3
+#define V2_SCREEN_ON 0x04
+
+// Answered with ACK and struct v2ScreenInfo. Without a payload it only asks.
+struct v2ScreenShow {
+    uint8_t flags;
+    uint8_t contrast;
+} __attribute__((packed));
+
+struct v2ScreenInfo {
+    uint8_t address;  // on I2C; 0 = no screen found
+} __attribute__((packed));
+
+// Answered with ACK and V2_SCREEN_READ_LEN bytes of what the screen shows. For tests.
+#define V2_SCREEN_READ_LEN 32
+struct v2ScreenRead {
+    uint16_t offset;
+} __attribute__((packed));
 
 // --- radio -> S3 --------------------------------------------------------------------------------
 

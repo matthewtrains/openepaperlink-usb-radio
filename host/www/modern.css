@@ -130,6 +130,9 @@ th, td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); text-ali
 .settings { max-width: 860px; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .setting > :first-child { flex: 1 1 280px; min-width: 0; font-weight: 700; }
+.ruled { margin-top: 10px; border-top: 2px solid var(--ink); }
+.switch { appearance: none; flex: none; width: 52px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: 15px; background: radial-gradient(circle at 14px 50%, var(--soft) 9px, transparent 10px); cursor: pointer; }
+.switch:checked { border-color: var(--ink); background: radial-gradient(circle at 36px 50%, var(--bg) 9px, transparent 10px) var(--ink); }
 .setting > .control { flex: 1 1 230px; max-width: 330px; }
 
 #menu { position: absolute; z-index: 5; display: grid; gap: 6px; width: 240px; padding: 8px; border-radius: 8px; background: var(--rail); box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); }

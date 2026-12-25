@@ -17,6 +17,7 @@ class FakeRadio:
 
     in_waiting = 0
 
+    caps = 0x4F
     locks = (v2.LOCKED,)  # the command line tool never answers other tags
 
     def __init__(self, preload_lost=False, drop_every=0):
@@ -72,7 +73,7 @@ class FakeRadio:
             return
         kind, reply = v2.ACK, b""
         if ftype == v2.HELLO:
-            kind, reply = v2.HELLO_REPLY, struct.pack("<BBHB8sHHHH", 2, 1, 0x25, 0xC6, bytes(8), 0x4F, 256, 256, 250)
+            kind, reply = v2.HELLO_REPLY, struct.pack("<BBHB8sHHHH", 2, 1, 0x25, 0xC6, bytes(8), self.caps, 256, 256, 250)
         elif ftype == v2.HEARTBEAT:
             kind, reply = v2.STATUS, struct.pack("<IBBbBHHHIIHHHHB", *([0] * 15))
         elif ftype == v2.ALLOW_CLEAR:

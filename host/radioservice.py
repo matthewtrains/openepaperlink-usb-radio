@@ -8,6 +8,7 @@ import threading
 import time
 
 import v2link as v2
+from screen import Screen
 from store import ADD_ANY, ADD_NONE, ADD_STARTING, Store
 
 log = logging.getLogger("radio")
@@ -26,6 +27,7 @@ class RadioService(threading.Thread):
                       "uptime_s": 0, "channel": channel, "rx": 0, "tx": 0}
         self.offered: dict[str, bytes] = {}  # mac -> version the radio offers now
         self._channel_now = 0, 0
+        self.screen = Screen(store)
 
     def set_channel(self, channel: int) -> None:
         self.channel = channel
@@ -43,6 +45,7 @@ class RadioService(threading.Thread):
                 port = self.open_port()
                 self._serve(port)
             except (v2.LinkError, OSError) as err:
+                self.screen.found = ""
                 self._set(False, f"radio not available: {err}")
             except Exception:  # a bug must not end the service for good
                 log.exception("unexpected error")
@@ -63,6 +66,7 @@ class RadioService(threading.Thread):
             missing = ", ".join(name for bit, name in v2.WIRES if not radio.wiring & bit)
             raise v2.LinkError(f"the radio module has a wiring problem: {missing or 'not detected'}")
         self.offered = {}
+        self.screen.restart()
         radio.request(v2.HEARTBEAT)
         self._channel_now = 0, 0
         self._sync(radio)
@@ -81,6 +85,7 @@ class RadioService(threading.Thread):
                 self.state.update(uptime_s=uptime // 1000, rx=radio.status.rx_frames, tx=radio.status.tx_frames)
                 if event:
                     self._event(radio, *event)
+                self.screen.step(radio, self.state["channel"])
                 if time.monotonic() - saved > SAVE_S:
                     self.store.history.online(time.monotonic() - saved)
                     saved = time.monotonic()
@@ -140,6 +145,7 @@ class RadioService(threading.Thread):
                         "caps": caps, "version": version, "channel": channel}
             rssi, lqi = struct.unpack_from("<bB", payload, 12)
             self.store.seen(mac, rssi, lqi, full)
+            self.screen.checked_in(mac)
             log.debug("%s checked in: we hear it at %d dBm%s, offered type %d", mac, rssi,
                       ", it heard us at %d dBm (quality %d)" % struct.unpack_from("<bB", payload[30:31] + payload[29:30])
                       if payload[18] == 0 else "", payload[27])
@@ -147,12 +153,18 @@ class RadioService(threading.Thread):
             version, offset, length = struct.unpack_from("<8sII", payload, 8)
             offer = self.store.offer(mac, version)
             if offer and offer.data:
+                self.screen.progress(mac, len(offer.data), offset // v2.BLOCK_SIZE, False)
                 try:
                     radio.send_data(version, offer.data, offset, length)
                 except v2.Refused as err:
                     log.warning("%s: %s", mac, err)
+        elif kind == v2.BLOCK_SERVED:
+            offer = self.store.offer(mac, payload[8:16])
+            if offer and offer.data:
+                self.screen.progress(mac, len(offer.data), payload[16], True)
         elif kind == v2.XFER_COMPLETE:
             version = payload[8:16]
+            self.screen.finished(mac)
             if self.offered.get(mac) == version:
                 del self.offered[mac]
             if self.store.delivered(mac, version):

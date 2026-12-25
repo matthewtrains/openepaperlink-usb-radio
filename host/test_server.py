@@ -18,6 +18,7 @@ from PIL import Image
 
 import history
 import radioservice
+import screen
 import server
 import store as store_module
 import tagimage
@@ -34,8 +35,9 @@ class FakeSite(FakeRadio):
     locks = (0, v2.LOCKED, v2.LEARNING)
     starting = ()  # tags that just started up
 
-    def __init__(self, tags=(A, B), cache_blocks=64):
+    def __init__(self, tags=(A, B), cache_blocks=64, caps=0x4F):
         super().__init__()
+        self.caps = caps
         self.tags = [v2.parse_mac(t) for t in tags]
         self.offers, self.blocks, self.got, self.commands = {}, {}, [], []
         self.cache_blocks = cache_blocks
@@ -43,6 +45,7 @@ class FakeSite(FakeRadio):
         self.uptime = 1000
         self.dead = False
         self.answered = set()
+        self.screen, self.shown, self.rows = bytearray(1024), [], 0  # its own screen: arriving, what it showed
         self.kept = {}  # blocks a tag already has: (mac, version, block) -> bytes
 
     def read(self, n):
@@ -60,6 +63,19 @@ class FakeSite(FakeRadio):
             self.uptime += 1000
             status = struct.pack("<IBBbBHHHIIHHHHB", self.uptime, 25, self.channel, 0, 1, len(self.offers), 0, 0, 5, 6, 0, 0, 0, 0, 0)
             self.last_seq, self.last_reply = seq, v2.build_frame(v2.STATUS, seq, v2.FLAG_RESPONSE, status)
+            self.out += self.last_reply
+            return
+        if ftype in (v2.SCREEN_DATA, v2.SCREEN_SHOW):
+            assert self.caps & v2.CAP_SCREEN
+            if new and ftype == v2.SCREEN_DATA:
+                at = struct.unpack("<H", payload[:2])[0]
+                self.screen[at:at + len(payload) - 2] = payload[2:]
+                self.rows += 1
+            elif new and payload:
+                self.shown.append((bytes(self.screen), *payload))
+            if new:
+                self.last_seq = seq
+                self.last_reply = v2.build_frame(v2.ACK, seq, v2.FLAG_RESPONSE, b"\x3c" if ftype == v2.SCREEN_SHOW else b"")
             self.out += self.last_reply
             return
         if new and not flags & v2.FLAG_RESPONSE:
@@ -265,6 +281,34 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.radios and self.radios[0].answered)
         await asyncio.sleep(0.2)
         self.assertEqual(self.radios[0].got, [])  # not sent a second time
+
+    async def test_screen(self):
+        self.assertEqual(self.server.config()["screen"], 0)
+        await self.until(lambda: self.service.screen.found == "old firmware")
+        await self.halt()
+        self.radios.clear()
+        await self.start(caps=0x4F | v2.CAP_SCREEN)
+        await self.until(lambda: self.service.screen.found == "yes" and self.radios[0].shown)
+        radio = self.radios[0]
+        self.assertFalse(radio.shown[-1][1] & v2.SCREEN_ON)  # off until someone switches it on
+        for key, value in (("screen", "2"), ("screen_from", "24:00"), ("screen_to", "7:00"), ("screen_layout", "-1")):
+            self.assertEqual((await self.post("save_apcfg", **{key: value}))[0], 400)
+        await self.post("save_apcfg", screen="1", screen_layout="2", screen_from="00:00", screen_to="23:59", screen_night="0",
+                        screen_checkin="0", screen_light="2")
+        await self.until(lambda: radio.shown[-1][1:] == (v2.SCREEN_ON | screen.VERTICAL, 0xCF))
+        self.assertTrue(any(radio.shown[-1][0]))
+        rows = radio.rows
+        await self.post("add_tag", mac=A, alias="Kitchen")
+        await self.until(lambda: radio.rows > rows)
+        self.assertLessEqual(radio.rows - rows, 4)  # only what changed
+        self.store.set_picture(A, self.png(picture()))
+        await self.until(lambda: self.store.record(A)["updatecount"] == 1)
+        self.assertEqual(self.service.screen.sending["part"], 1)
+        await self.post("save_apcfg", screen_night="2", screen_to="00:00")
+        self.service.screen.night = lambda now: True
+        await self.until(lambda: not radio.shown[-1][1] & v2.SCREEN_ON)
+        async with self.http.get(f"http://{self.host}/sysinfo") as r:
+            self.assertEqual((await r.json())["screen"], "yes")
 
     async def test_new_tags_join_by_themselves(self):
         await self.halt()

@@ -65,8 +65,8 @@ check-ins. Not tested yet: more real tags at once (60 simulated tags pass).
   Used here: [this board on AliExpress](https://www.aliexpress.us/item/3256807133391305.html), N16R8 version.
 - CC1101 module for your region. Used here: Ebyte E07-900M10S (868/915 MHz) on an 8-pin adapter board,
   [this one on eBay](https://www.ebay.com/itm/144715454017).
-- Optional: 0.96 inch OLED screen, 128 × 64, I2C, 4 pins (SSD1306), and four more Dupont wires. **The firmware does not
-  support it yet**, so do not buy it just for this.
+- Optional: 0.96 inch OLED screen, 128 × 64, I2C, 4 pins (SSD1306), and four more Dupont wires. It shows the
+  time, tags, updates being sent and radio problems. Everything works without it.
 
 The case was designed around this board and module. The links are not sponsored, and listings can change, so check the version before
 buying.
@@ -85,6 +85,18 @@ The wire colors are only an example. Go by the names printed on your boards, sin
 | CSN | GPIO 10 |
 | GDO0 | GPIO 5 |
 | GDO2 | GPIO 6 |
+
+The optional screen uses four more wires:
+
+| Screen | ESP32-S3 |
+|---|---|
+| GND | GND |
+| VCC | 3V3 |
+| SCL | GPIO 1 |
+| SDA | GPIO 2 |
+
+Then switch it on under Settings, Screen. It needs server 1.3.0 and the radio firmware that came with it, so an S3
+flashed before that has to be flashed again.
 
 Connect the antenna before powering the module. GPIO 35-37 are used by the N16R8's PSRAM.
 
@@ -162,9 +174,8 @@ partly estimated from photos. No part needs supports.
 
 ![The standard case, one with a screen and a compact one, side by side](docs/cases.jpg)
 
-Only the standard case has been printed. The one with a screen and the compact one are designs so far: not printed,
-not tested, and their files are not in this repository yet. The firmware cannot drive a screen yet either, so the text
-on it is an example.
+Only the standard case has been printed. The one with a screen and the compact one are designs so far, and their files
+are not in this repository yet. The text on the screen in the picture is only an example.
 
 ## Building the firmware
 

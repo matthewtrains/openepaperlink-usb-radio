@@ -22,6 +22,7 @@
 #include "SubGigRadio.h"
 #include "v2link.h"
 #include "blockcache.h"
+#include "screen.h"
 
 
 static const char *TAG = "MAIN";
@@ -64,10 +65,11 @@ struct pendingData pendingDataArr[MAX_PENDING_MACS];
 // 0x0025: upstream 0x0024 plus a selectable sub-GHz data rate - 250
 // kbit/s as before and 38.4 kbit/s, which is the rate an AX5043
 // receiver in an AX8052F143 can actually demodulate.
+// 0x0026: an optional screen on the USB radio (screen.h).
 //
 // build_radio.ps1 reads this number and writes it into the manifests of
 // all four published images, so it is the single place to raise.
-uint16_t version = 0x0025;
+uint16_t version = 0x0026;
 
 #define RAW_PKT_PADDING 2
 
@@ -299,7 +301,7 @@ void countSlots() {
 
 // capabilities, for CAP> and HELLO_REPLY
 static uint16_t radioCaps() {
-    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST;
+    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_SCREEN;
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     if (curSubGhzChannel != NO_SUBGHZ_CHANNEL) caps |= V2_CAP_SUBGHZ;
 #endif
@@ -562,6 +564,31 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
                 }
             }
             break;
+        case V2_SCREEN_DATA: {
+            const struct v2ScreenData *d = (const struct v2ScreenData *) payload;
+            if (len <= sizeof(*d)) nak(reply, V2_NAK_BAD_LENGTH);
+            else if (!screenData(d->offset, d->bytes, len - sizeof(*d))) nak(reply, V2_NAK_INVALID_PARAM);
+            break;
+        }
+        case V2_SCREEN_SHOW: {
+            const struct v2ScreenShow *s = (const struct v2ScreenShow *) payload;
+            if (len >= sizeof(*s)) screenShow(s->flags, s->contrast);
+            reply->data[0] = screenAddress();
+            reply->len = sizeof(struct v2ScreenInfo);
+            break;
+        }
+        case V2_SCREEN_READ: {
+            const struct v2ScreenRead *r = (const struct v2ScreenRead *) payload;
+            if (len < sizeof(*r)) {
+                nak(reply, V2_NAK_BAD_LENGTH);
+            } else if (r->offset > SCREEN_BYTES - V2_SCREEN_READ_LEN) {
+                nak(reply, V2_NAK_INVALID_PARAM);
+            } else {
+                screenRead(r->offset, reply->data, V2_SCREEN_READ_LEN);
+                reply->len = V2_SCREEN_READ_LEN;
+            }
+            break;
+        }
         default:
             nak(reply, V2_NAK_UNKNOWN_TYPE);
             break;
@@ -918,6 +945,7 @@ void app_main(void) {
        ESP_LOGI(TAG,"CC1101 detected.");
     }
 #endif
+    screenInit();
     cacheInit();  // last: takes what is left of the heap
 
     pr("RES>");
@@ -1015,6 +1043,8 @@ void app_main(void) {
                 uart_switch_speed(115200);
                 uartFlushInput();
             }
+
+            screenLink(v2Active());
 
             if (blockStartTimer) {
                 int32_t late = (int32_t)(getMillis() - blockStartTimer);

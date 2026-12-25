@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 
 import history
 import oepl_usb
+import screen
 import tagimage
 import updates
 from radioservice import FLAGS, RadioService
@@ -37,7 +38,7 @@ CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPap
           "language": 0, "maxsleep": 10, "stopsleep": 0, "preview": 1, "nightlyreboot": 0, "lock": 0,
           "sleeptime1": 0, "sleeptime2": 0, "ble": 0, "discovery": 0, "showtimestamp": 0, "wifipower": 0,
           "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0",
-          "lowbatt": 2400}
+          "lowbatt": 2400} | screen.DEFAULTS
 SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str, "lowbatt": int}
 UPDATE_CHECK_S = 24 * 3600
 SETTLE_S, CONFIRM_S = 10, 90  # an updated version has this long to reach the radio
@@ -245,6 +246,7 @@ class Server:
             "channel": 0, "radio_tx": state.get("tx", 0), "radio_rx": state.get("rx", 0), "heapsize": 0, "fssize": 0,
             "resetreason": "", "crashed": False, "currtime": int(time.time()), "has_sws_flasher": 0,
             "hasC6": 0, "hasH2": 0, "hasTslr": 0, "hasFlasher": 0,
+            "screen": self.radio.screen.found if self.radio else "",
             "radio_error": state.get("error", ""), "radio_reconnects": max(0, state.get("reconnects", 0))})
 
     async def wifi_config(self, _request) -> web.Response:
@@ -319,6 +321,7 @@ class Server:
             if channel and channel not in oepl_usb.CHANNELS:
                 raise ValueError("no such channel")
             values["subghzchannel"] = channel
+        values |= {k: screen.clean_setting(k, str(form[k])) for k in screen.DEFAULTS if k in form}
         if "lock" in form:
             values["lock"] = int(str(form["lock"]))
             if values["lock"] not in FLAGS:

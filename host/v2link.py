@@ -9,11 +9,14 @@ from dataclasses import dataclass
 
 HELLO, HEARTBEAT, SET_CONFIG, SET_PENDING, CANCEL_PENDING, DATA_CHUNK = 1, 2, 3, 4, 5, 6
 GET_STATS, ALLOW_CLEAR, ALLOW_ADD = 8, 9, 10
+SCREEN_DATA, SCREEN_SHOW, SCREEN_READ = 0x20, 0x21, 0x22
 CHECKIN, DATA_NEEDED, BLOCK_SERVED, XFER_COMPLETE, XFER_TIMEOUT = 0x40, 0x41, 0x42, 0x43, 0x44
 TAG_RETURN_DATA = 0x45
 ACK, NAK, HELLO_REPLY, STATUS = 0x7E, 0x7F, 0x81, 0x82
 FLAG_RESPONSE, FLAG_RETRANSMIT = 1, 2
 CAP_SUBGHZ = 1 << 2
+CAP_SCREEN = 1 << 7
+SCREEN_ON = 1 << 2
 NAK_NAMES = {1: "unknown type", 2: "bad length", 3: "invalid parameter", 4: "no free slot",
              5: "no cache space", 6: "busy"}
 BLOCK_SIZE = 4096
@@ -257,6 +260,17 @@ class Radio:
     def set_channel(self, channel: int, flags: int = LOCKED) -> None:
         """Sub-GHz channel; 0 switches the radio off. 2.4 GHz channel and power stay unchanged."""
         self.request(SET_CONFIG, struct.pack("<BBbBBB", 0xFF, channel, 0x7F, flags, 0, 0xFF))
+
+    def screen_address(self) -> int:
+        """Where the radio's own screen is on I2C, or 0 if it has none."""
+        return self.request(SCREEN_SHOW)[1][0]
+
+    def show_screen(self, picture: bytes, before: bytes | None, flags: int, contrast: int) -> None:
+        """1024 bytes, of which only the rows go out that differ from the picture before."""
+        rows = [i for i in range(0, 1024, 128) if before is None or picture[i:i + 128] != before[i:i + 128]]
+        for i in range(0, len(rows), CHUNK_WINDOW):
+            self._window([(SCREEN_DATA, struct.pack("<H", r) + picture[r:r + 128]) for r in rows[i:i + CHUNK_WINDOW]])
+        self.request(SCREEN_SHOW, bytes([flags, contrast]))
 
     def allow_only(self, macs: list[bytes]) -> None:
         self.request(ALLOW_CLEAR)

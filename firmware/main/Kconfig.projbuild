@@ -56,6 +56,17 @@ menu "OEPL USB radio"
       default 6
   endmenu
 
+  menu "Screen wiring (optional SSD1306)"
+    config SCREEN_SDA_GPIO
+      int "SDA"
+      range 0 48
+      default 2
+    config SCREEN_SCL_GPIO
+      int "SCL"
+      range 0 48
+      default 1
+  endmenu
+
   config SPI2_HOST
     bool
     default y

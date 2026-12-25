@@ -4,15 +4,18 @@ Build it first with scripts/build.ps1 -Link uart. There is no CC1101 in the emul
 the link, the safety settings and the image storage, but nothing about radio reception or sending.
 """
 
+import os
 import pathlib
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import time
 import unittest
 
 import tagimage
+import screen
 import v2link as v2
 
 ESP = pathlib.Path.home() / "esp"
@@ -55,10 +58,13 @@ class Firmware(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             number = s.getsockname()[1]
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            cls.debugger = s.getsockname()[1]
         cls.proc = subprocess.Popen(
             [qemu, "-machine", "esp32s3", "-display", "none", "-monitor", "none",
              "-drive", f"file={flash.as_posix()},if=mtd,format=raw",
-             "-serial", f"tcp:127.0.0.1:{number},server=on,wait=off"],
+             "-gdb", f"tcp:127.0.0.1:{cls.debugger}", "-serial", f"tcp:127.0.0.1:{number},server=on,wait=off"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         cls.port = SocketPort(number)
         cls.radio = v2.Radio(cls.port, reply_timeout=0.5)
@@ -78,7 +84,7 @@ class Firmware(unittest.TestCase):
     def test_reports_missing_module(self):
         self.assertEqual(self.radio.wiring, 0)
         self.assertFalse(self.radio.caps & v2.CAP_SUBGHZ)
-        self.assertEqual(self.radio.fw_version, 0x25)
+        self.assertEqual(self.radio.fw_version, 0x26)
 
     def test_refuses_unknown_channel(self):
         for channel in (99, 106, 150, 206):
@@ -105,6 +111,83 @@ class Firmware(unittest.TestCase):
         self.port.write(b"\x05garbage\x00")
         self.assertEqual(self.status().crc_errors, before + 1)
 
+    def memory(self, *steps):
+        """Reads (name, size) or writes (name, bytes) in the running firmware, as a debugger does."""
+        nm = next((ESP / "tools/tools/xtensa-esp-elf").rglob("xtensa-esp32s3-elf-nm.exe"))
+        elf = ESP / "work/uart/build/oepl_usb_radio.elf"
+        names = {p[2]: int(p[0], 16) for p in map(str.split, subprocess.check_output([nm, elf], text=True).splitlines()) if len(p) == 3}
+        out = []
+        with socket.create_connection(("127.0.0.1", self.debugger), 5) as s:
+            def ask(text):
+                s.sendall(f"${text}#{sum(text.encode()) & 255:02x}".encode())
+                got = b""
+                while b"#" not in got or len(got.split(b"#")[-1]) < 2:
+                    got += s.recv(65536)
+                s.sendall(b"+")
+                return got[got.index(b"$") + 1:got.rindex(b"#")].decode()
+
+            ask("?")
+            for name, what in steps:
+                if isinstance(what, bytes):
+                    self.assertEqual(ask(f"M{names[name]:x},{len(what):x}:{what.hex()}"), "OK")
+                else:
+                    out.append(b"".join(bytes.fromhex(ask(f"m{names[name] + i:x},100")) for i in range(0, what, 256)))
+            ask("D")
+        return out
+
+    def test_y_screen(self):
+        """What the screen would show, as the emulator has none."""
+        radio = self.radio
+        self.assertTrue(radio.caps & v2.CAP_SCREEN)
+        self.assertEqual(radio.screen_address(), 0)
+
+        def shown():
+            time.sleep(0.6)
+            self.status()
+            return b"".join(radio.request(v2.SCREEN_READ, struct.pack("<H", i))[1] for i in range(0, 1024, 32))
+
+        def moved(picture):
+            """The four places the picture can be in, against burn-in."""
+            grid = [[picture[y // 8 * 128 + x] >> y % 8 & 1 for x in range(128)] for y in range(64)]
+            out = []
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    b = bytearray(1024)
+                    for y in range(64):
+                        for x in range(128):
+                            if 0 <= x - dx < 128 and 0 <= y - dy < 64 and grid[y - dy][x - dx]:
+                                b[y // 8 * 128 + x] |= 1 << y % 8
+                    out.append(bytes(b))
+            return out
+
+        with self.assertRaisesRegex(v2.LinkError, "invalid parameter"):
+            radio.request(v2.SCREEN_DATA, struct.pack("<H", 1020) + bytes(5))
+        pictures = {"error": shown()}
+        for layout in range(4):
+            page = screen.Page(layout >= 2)
+            page.head("LAYOUT", str(layout))
+            page.center(30, "Test")
+            mine = page.wire(layout)
+            self.memory(("gSubGigWiring", b"\x0f"))
+            radio.show_screen(mine, None, v2.SCREEN_ON | layout, 0x60)
+            self.assertIn(shown(), moved(mine))
+            self.memory(("gSubGigWiring", b"\0"))
+            pictures[f"error{layout}"] = shown()
+            self.assertNotIn(pictures[f"error{layout}"], moved(mine))
+        self.assertIn(pictures["error0"], moved(pictures["error"]))
+        self.memory(("gSubGigWiring", b"\x0f"))
+        for layout in (0, 2):
+            radio.show_screen(mine, None, v2.SCREEN_ON | layout, 0x60)
+            time.sleep(21)  # the radio notices after 5 s, and waits 15 s more
+            pictures[f"noserver{layout}"] = self.memory(("shown", 1024))[0]
+            self.assertNotIn(pictures[f"noserver{layout}"], moved(mine))
+            radio = self.__class__.radio = v2.Radio(self.port, reply_timeout=0.5)
+            radio.connect(timeout=15)
+        self.assertIn(shown(), moved(mine))  # back to the server's
+        if os.environ.get("SCREEN_PICTURES"):
+            for name, data in pictures.items():
+                pathlib.Path(os.environ["SCREEN_PICTURES"], name + ".bin").write_bytes(data)
+
     def test_never_transmits_by_itself(self):
         self.assertEqual(self.status().tx_frames, 0)
 
@@ -112,7 +195,7 @@ class Firmware(unittest.TestCase):
         time.sleep(5.5)  # the firmware leaves protocol v2 after 5 s without a word
         again = v2.Radio(self.port, reply_timeout=0.5)
         again.connect(timeout=15)
-        self.assertEqual(again.fw_version, 0x25)
+        self.assertEqual(again.fw_version, 0x26)
 
 
 if __name__ == "__main__":

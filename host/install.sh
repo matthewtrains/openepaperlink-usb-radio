@@ -12,7 +12,7 @@ id oepl >/dev/null 2>&1 || adduser --system --group --no-create-home oepl
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /opt/oepl-server
 rm -rf /opt/oepl-server/www
-cp -r "$here"/v2link.py "$here"/tagimage.py "$here"/oepl_usb.py "$here"/usbport.py "$here"/store.py "$here"/history.py \
+cp -r "$here"/v2link.py "$here"/tagimage.py "$here"/oepl_usb.py "$here"/usbport.py "$here"/store.py "$here"/history.py "$here"/screen.py \
       "$here"/radioservice.py "$here"/updates.py "$here"/server.py "$here"/VERSION "$here"/www /opt/oepl-server/
 chown -R root:root /opt/oepl-server
 chmod -R a+rX /opt/oepl-server
