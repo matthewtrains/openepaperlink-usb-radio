@@ -1,0 +1,46 @@
+partdown 2
+part "Screen back plate" {
+  use b = part("base.part")
+  use s = part("screen.part")
+  use l = part("lid.part")
+  material "PLA"
+  color "#e8e4da"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // Clips to the lid behind the screen, so both come off together. The screen's pins stay free for their plugs
+  param skin: length = 1 in 0.8..1.4 "Plate thickness"
+  param room: length = 1.2 in 0.8..1.4 "Room for the parts on the screen's back"
+  param spring: length = 1.4 in 1..2 "Clip thickness"
+  let face = s.top - s.pcb_t - 0.1
+  let low = face - room - skin
+  let hx = s.board_x / 2 + 0.1
+  let hy = b.iw / 2 - 0.3
+  let cx = s.cx
+  sketch plan on xy(low) {
+    one_ear = rect(1.4, 3, center: [cx + hx + 0.1, 7]) + rect(1.4, 2, center: [cx + hx + 0.1, -7.5])
+    other_ear = rect(1.4, 3, center: [cx - hx - 0.1, 7]) + rect(1.4, 2, center: [cx - hx - 0.1, -7.5])
+    outline = rect(2 * hx, 2 * hy, center: [cx, 0], corner: 1) + one_ear + other_ear - rect(11.4, 6, center: [cx, s.pins_y - 1.75 + 3])
+  }
+  plate = extrude(plan, face - low)
+  // Hollow, for the parts on the back of the screen's board. Its corners and the ends of the pin side are bare, and carry it
+  sketch hollow_plan on xy(face) {
+    middle = rect(2 * hx - 3.7, hy + 10.5, center: [cx, (10.5 - hy) / 2 - 0.5])
+    // The row of small parts reaches the board's edges, across the clips
+    row = rect(2 * hx + 1, 5.2, center: [cx, 0.5])
+    hollow = middle + row
+  }
+  hollow = cut(hollow_plan, depth: room)
+  // The tallest part, a small black chip, gets an opening
+  sketch chip_plan on xy(face) { chip = rect(4.4, 3.4, center: [cx - 2.56, 7.5], corner: 0.6) }
+  chip_window = cut(chip_plan, depth: face - low)
+  // A slit frees a springy strip on each side, which clicks behind the lid's ridge
+  let sx = hx - spring - 0.45
+  sketch slits_plan on xy(face) {
+    slits = repeat(rect(0.9, 11, center: [0, -0.6]), at: [[cx + sx, 0], [cx - sx, 0]])
+    ends = repeat(rect(spring + 1.4, 0.9, center: [0, 4.45]), at: [[cx + hx - spring / 2 + 0.25, 0], [cx - hx + spring / 2 - 0.25, 0]])
+    all = slits + ends
+  }
+  slits = cut(slits_plan, depth: face - low)
+  frame print_bed = place(plate.bottom, at: [0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

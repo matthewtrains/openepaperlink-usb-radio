@@ -439,6 +439,11 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"modern.js", (await self.get(""))[1])
         self.assertIn(b"modern.js", (await self.get("", headers={"Cookie": "layout=modern"}))[1])
         classic = (await self.get("", headers={"Cookie": "layout=classic"}))[1]
+        # each version has its own file addresses, so no browser shows an old page after an update
+        modern, version = (await self.get(""))[1], (server.WWW.parent / "VERSION").read_text().strip().encode()
+        for page, files in ((modern, (b"modern.js", b"modern.css")), (classic, (b"usb-server.js",))):
+            for name in files:
+                self.assertIn(name + b"?" + version + b'"', page if isinstance(page, bytes) else page.encode())
         self.assertIn(b"usb-server.js", classic)
         self.assertNotIn(b"modern.js", classic)
 

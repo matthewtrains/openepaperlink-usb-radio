@@ -389,7 +389,9 @@ class Server:
         async def index(request):
             # each page has a button that sets this cookie and loads the other one
             page = "index.html" if request.cookies.get("layout") == "classic" else "modern.html"
-            return web.Response(body=(WWW / page).read_bytes(), content_type="text/html", charset="utf-8",
+            # a new version gives its files new addresses, or a browser may keep using the old ones
+            body = re.sub(rb'(\.(?:js|css)\?)\d+"', rb"\g<1>" + self.updates.running.encode() + b'"', (WWW / page).read_bytes())
+            return web.Response(body=body, content_type="text/html", charset="utf-8",
                                 headers={"Cache-Control": "no-store"})
 
         app.add_routes([

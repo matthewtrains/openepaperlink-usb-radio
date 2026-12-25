@@ -174,8 +174,18 @@ partly estimated from photos. No part needs supports.
 
 ![The standard case, one with a screen and a compact one, side by side](docs/cases.jpg)
 
-Only the standard case has been printed. The one with a screen and the compact one are designs so far, and their files
-are not in this repository yet. The text on the screen in the picture is only an example.
+**With a screen:** printed and tried, it fits. `case-screen/` has the parts that differ. The base, mast and diffuser are
+the ones from `case/`. The text on the screen in the picture is only an example.
+
+- `1-screen-fit-test`: print it first, with the back plate. These screens differ a little between sellers.
+- `2-lid-with-screen`: replaces `3-lid`. Two colors, the second only in the first three layers.
+- `3-screen-back-plate`: clicks in behind the screen and holds it in the lid, so both come off together. The four pins
+  stay free for their plugs.
+
+Peel the film off the screen, lay it in the lid and click the plate in. Connect the four wires with the USB cable
+unplugged, then close the case. `case-screen/source/` has the CAD source.
+
+**The compact one** is only a design so far: not printed, and its files are not in this repository yet.
 
 ## Building the firmware
 

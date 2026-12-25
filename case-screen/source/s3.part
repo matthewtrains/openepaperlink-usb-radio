@@ -1,0 +1,99 @@
+partdown 2
+part "ESP32-S3 board" {
+  use b = part("base.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 12 g
+  color "#1d2024"
+  bought
+  designation "ESP32-S3-N16R8, 44 pins, two USB-C"
+  // rough: stand-in drawn from the seller's photos, upside down as it sits in the case
+  let x1 = b.x0 + b.play / 2
+  let cx = x1 + b.s3_l / 2
+  let face = b.face_z + 0.1
+  let long_pins = row(from: [cx - 26.67, 12.7], to: [cx + 26.67, 12.7], count: 22)
+  let other_pins = row(from: [cx - 26.67, -12.7], to: [cx + 26.67, -12.7], count: 22)
+  sketch board_plan on xy(b.face_z) { board = rect(b.s3_l, b.s3_w, center: [cx, 0], corner: 0.6) }
+  board = extrude(board_plan, b.pcb)
+
+  // The radio module: its own small board, the metal lid, the antenna's track and the solder along its edges
+  sketch module_plan on xy(face) { module = rect(25.5, 18, center: [x1 + b.s3_l + 6.3 - 12.75, 0]) }
+  module = extrude(module_plan, 0.9, down: true)
+  sketch shield_plan on xy(b.face_z - 0.7) { shield = rect(17.8, 15.8, center: [x1 + 47.6, 0], corner: 0.5) }
+  shield = extrude(shield_plan, 2.3, down: true)
+  sketch track_plan on xy(b.face_z - 0.7) { track = stroke([[x1 + 57.6, 7.6], [x1 + 62.3, 7.6], [x1 + 62.3, 5.4], [x1 + 59, 5.4], [x1 + 59, 3.2], [x1 + 62.3, 3.2], [x1 + 62.3, 1], [x1 + 59, 1], [x1 + 59, -1.2], [x1 + 62.3, -1.2], [x1 + 62.3, -3.4], [x1 + 59, -3.4], [x1 + 59, -5.6], [x1 + 62.3, -5.6], [x1 + 62.3, -7.6]], width: 0.6) }
+  track = extrude(track_plan, 0.15, down: true)
+  sketch joints_plan on xy(face) { joints = repeat(rect(0.8, 1.2), at: row(from: [x1 + 39.6, 9.1], to: [x1 + 56.1, 9.1], count: 14)) + repeat(rect(0.8, 1.2), at: row(from: [x1 + 39.6, -9.1], to: [x1 + 56.1, -9.1], count: 14)) }
+  joints = extrude(joints_plan, 0.7, down: true)
+  sketch name_plan on xy(b.face_z - 2.9) { name = move(turn(mirror(text("ESP32-S3", height: 1.9, font: bold, align: center), across: y), -90 deg), by: [x1 + 50.5, 0]) + move(turn(mirror(text("N16R8", height: 1.4, font: sans, align: center), across: y), -90 deg), by: [x1 + 46.5, 0]) }
+  name = extrude(name_plan, 0.15, down: true)
+
+  // Two USB-C ports, open at the front, with their tongues
+  let ports = [[-b.port_gap / 2, b.port_z + 0.05], [b.port_gap / 2, b.port_z + 0.05]]
+  sketch usb_plan on yz(x1 - 1.2) { usb = repeat(rect(9, 3.3, corner: 1.2), at: ports) }
+  usb = extrude(usb_plan, 7.4)
+  sketch mouth_plan on yz(x1 + 4.8) { mouth = repeat(rect(8.3, 2.5, corner: 1.2), at: ports) }
+  mouth = cut(mouth_plan, depth: 6.2)
+  sketch tongue_plan on yz(x1 - 0.6) { tongue = repeat(rect(6.6, 0.7), at: ports) }
+  tongue = extrude(tongue_plan, 5.6)
+
+  // Its lights: the RGB one and three small ones
+  sketch rgb_plan on xy(face) { rgb = rect(5, 5, center: [cx - 10.2, -5.1], corner: 0.3) }
+  rgb = extrude(rgb_plan, 1.7, down: true)
+  sketch lens_plan on xy(b.face_z - 1.5) { lens = circle(d: 3.6, center: [cx - 10.2, -5.1]) }
+  lens = extrude(lens_plan, 0.15, down: true)
+  sketch lights_plan on xy(face) { lights = repeat(rect(3, 1.6), at: [[cx - 8.4, 3.1], [cx - 8.4, 5.8], [cx - 8.4, 8.4]]) }
+  lights = extrude(lights_plan, 0.9, down: true)
+
+  // The USB chip with its legs, the voltage regulator, and small parts
+  sketch chip_plan on xy(face) { chips = rect(3.4, 3.4, center: [x1 + 13.9, 7.3]) + rect(6.5, 3.5, center: [x1 + 28.3, -4.7]) }
+  chips = extrude(chip_plan, 1.5, down: true)
+  sketch leg_plan on xy(face) { legs = repeat(rect(0.3, 4.6), at: row(from: [x1 + 12.65, 7.3], to: [x1 + 15.15, 7.3], count: 6)) + repeat(rect(0.8, 1.6), at: row(from: [x1 + 26, -7.1], to: [x1 + 30.6, -7.1], count: 3)) + rect(3, 1.6, center: [x1 + 28.3, -2.3]) }
+  legs = extrude(leg_plan, 0.35, down: true)
+  sketch caps_plan on xy(face) { caps = rect(1.4, 2.6, center: [x1 + 23.2, -4.9]) + rect(1.4, 2.6, center: [x1 + 33.7, -4.9]) }
+  caps = extrude(caps_plan, 1.4, down: true)
+  sketch ends_plan on xy(face) { ends = repeat(rect(1.6, 0.7), at: [[x1 + 23.2, -3.4], [x1 + 23.2, -6.4], [x1 + 33.7, -3.4], [x1 + 33.7, -6.4], [x1 + 12.4, -1.8], [x1 + 12.4, -3.6], [x1 + 12.4, -5], [x1 + 12.4, -6.8]]) }
+  ends = extrude(ends_plan, 1.3, down: true)
+  sketch small_plan on xy(face) { small = rect(1.4, 1.3, center: [x1 + 12.4, -2.7]) + rect(1.4, 1.3, center: [x1 + 12.4, -5.9]) }
+  small = extrude(small_plan, 1, down: true)
+
+  // BOOT and RST
+  sketch key_plan on xy(face) { keys = repeat(rect(3.2, 4.2, corner: 0.3), at: [[x1 + 28.2, 5.2], [x1 + 33.6, 5.2]]) }
+  keys = extrude(key_plan, 1.5, down: true)
+  sketch push_plan on xy(b.face_z - 1.3) { push = repeat(circle(d: 1.8), at: [[x1 + 28.2, 5.2], [x1 + 33.6, 5.2]]) }
+  push = extrude(push_plan, 0.6, down: true)
+  sketch print_plan on xy(face) { print = move(turn(mirror(text("BOOT", height: 0.85, font: bold, align: center), across: y), 90 deg), by: [x1 + 28.6, 0.9]) + move(turn(mirror(text("RST", height: 0.85, font: bold, align: center), across: y), 90 deg), by: [x1 + 34, 1.3]) }
+  print = extrude(print_plan, 0.12, down: true)
+
+  // Pin strips: 22 blocks a side, and the solder where the pins come through
+  sketch strip_plan on xy(b.face_z + b.pcb - 0.1) {
+    strips = rect(55.4, 1.9, center: [cx, 12.7]) + rect(55.4, 1.9, center: [cx, -12.7]) + repeat(rect(2.1, 2.5), at: long_pins) + repeat(rect(2.1, 2.5), at: other_pins)
+  }
+  strips = extrude(strip_plan, b.pins_h + 0.1)
+  sketch solder_plan on xy(face) { solder = repeat(circle(d: 1.7), at: long_pins) + repeat(circle(d: 1.7), at: other_pins) }
+  solder = extrude(solder_plan, 0.4, down: true)
+  sketch pin_plan on xy(b.rail_z) { pins = repeat(rect(0.64, 0.64), at: long_pins) + repeat(rect(0.64, 0.64), at: other_pins) }
+  pins = extrude(pin_plan, b.tails + b.pcb + b.pins_h + 6)
+  color module "#17191c"
+  color shield "#c3c6c8"
+  color track "#4a4334"
+  color joints "#d5d8da"
+  color name "#6d7276"
+  color usb "#cdd1d5"
+  color mouth "#3a3d41"
+  color tongue "#22252a"
+  color rgb "#f1ead2"
+  color lens "#fbf6e2"
+  color lights "#f4f6f8"
+  color chips "#2f3338"
+  color legs "#c9cdd1"
+  color caps "#b18a60"
+  color ends "#d5d8da"
+  color small "#3a3e44"
+  color keys "#c2c6ca"
+  color push "#24272b"
+  color print "#f2f4f5"
+  color strips "#e3bd22"
+  color solder "#d9dcde"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

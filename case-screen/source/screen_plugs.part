@@ -1,0 +1,18 @@
+partdown 2
+part "Screen's Dupont plugs" {
+  use b = part("base.part")
+  use s = part("screen.part")
+  material "Nylon" (density: 0.0011 g/mm3)
+  mass 2 g
+  color "#4a5058"
+  bought
+  designation ""
+  // The ends of the screen's four wires. On the S3: GND, GPIO 1 and GPIO 2 in the free row, 3V3 beside the radio's
+  let x1 = b.x0 + b.play / 2 + b.s3_l / 2 + 26.67
+  sketch s3_plan on xy(b.plug_top - b.plug_h) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: [[x1, 12.7], [x1 - 2.54 * 3, 12.7], [x1 - 2.54 * 4, 12.7], [x1 - 2.54, -12.7]]) }
+  s3_plugs = extrude(s3_plan, b.plug_h)
+  let z = s.top - s.pcb_t - b.pins_h
+  sketch screen_plan on xy(z) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: s.pins_at) }
+  screen_plugs = extrude(screen_plan, b.plug_h, down: true)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

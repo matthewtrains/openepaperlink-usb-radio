@@ -1,0 +1,61 @@
+partdown 2
+part "Radio board" {
+  use b = part("base.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 5 g
+  color "#1c7a45"
+  bought
+  designation "Ebyte E07-900M10S on 8-pin adapter, 28.7 x 20.5 mm"
+  // rough: heights are guesses; the rest is measured off a photo of the board. Upside down, as it sits in the case
+  let x1 = b.r0 + 0.3
+  let y0 = 0
+  let face = b.radio_rail + 0.1
+  let pins_at = grid(center: [x1 + 3.85, y0], count: [2, 4], step: [2.54, 2.54])
+  sketch board_plan on xy(b.radio_rail) { board = rect(b.radio_l, b.radio_w, center: [x1 + b.radio_l / 2, y0]) }
+  board = extrude(board_plan, b.pcb)
+
+  // The radio module: its small board, and the metal lid with the corner cut out for the antenna's plug
+  sketch module_plan on xy(face) { module = rect(19.4, 13.4, center: [x1 + 17.4, y0]) }
+  module = extrude(module_plan, 0.9, down: true)
+  sketch can_plan on xy(b.radio_rail - 0.7) { can = rect(18.4, 12.1, center: [x1 + 17.45, y0], corner: 0.3) - rect(5, 5, center: [x1 + 25.6, y0 + 4.5]) }
+  can = extrude(can_plan, 2.1, down: true)
+  sketch plug_plan on xy(b.radio_rail - 0.7) { snap = circle(d: 2.9, center: [x1 + 25.2, 4.3 + y0]) + rect(3.2, 1.3, center: [x1 + 27.9, 4.3 + y0]) }
+  snap = extrude(plug_plan, 2, down: true)
+
+  // Solder along the module's two long edges, eight joints and then three
+  let edge = [9.3, 10.6, 11.9, 13.2, 14.5, 15.8, 17.1, 18.4, 23.9, 25.2, 26.5]
+  let above = formula(i, is: [x1 + edge[i], y0 - 7.4])
+  let below = formula(i, is: [x1 + edge[i], y0 + 7.4])
+  sketch joints_plan on xy(face) {
+    joints = repeat(rect(0.8, 1.9), at: [above(0), above(1), above(2), above(3), above(4), above(5), above(6), above(7), above(8), above(9), above(10)]) + repeat(rect(0.8, 1.9), at: [below(0), below(1), below(2), below(3), below(4), below(5), below(6), below(7), below(8), below(9), below(10)])
+  }
+  joints = extrude(joints_plan, 0.6, down: true)
+
+  // What is printed on the lid and on the board
+  sketch words_plan on xy(b.radio_rail - 2.7) {
+    words = move(mirror(text("E07", height: 1.7, font: sans), across: x), by: [x1 + 9.7, y0 - 2.9]) + move(mirror(text("900M10S", height: 1.1, font: sans), across: x), by: [x1 + 13.6, y0 - 2.9]) + move(mirror(text("EBYTE", height: 0.9, font: bold), across: x), by: [x1 + 21.4, y0 - 2.9])
+  }
+  words = extrude(words_plan, 0.15, down: true)
+  sketch print_plan on xy(face) {
+    print = rect(5.3, 10.5, center: [x1 + 3.85, y0]) - rect(4.95, 10.15, center: [x1 + 3.85, y0]) + move(turn(mirror(text("GND", height: 0.55, font: bold, align: center), across: y), 90 deg), by: [x1 + 0.95, y0 - 3.81]) + move(turn(mirror(text("MOSI", height: 0.55, font: bold, align: center), across: y), 90 deg), by: [x1 + 0.95, y0 - 1.27]) + move(turn(mirror(text("MISO", height: 0.55, font: bold, align: center), across: y), 90 deg), by: [x1 + 0.95, y0 + 1.27]) + move(turn(mirror(text("GDO0", height: 0.55, font: bold, align: center), across: y), 90 deg), by: [x1 + 0.95, y0 + 3.81])
+  }
+  print = extrude(print_plan, 0.12, down: true)
+
+  // The pin strip: eight blocks, and the solder where the pins come through
+  sketch strip_plan on xy(b.radio_rail + b.pcb - 0.1) { strip = rect(4.6, 9.7, center: [x1 + 3.85, y0]) + repeat(rect(2.1, 2.5), at: pins_at) + repeat(rect(2.5, 2.1), at: pins_at) }
+  strip = extrude(strip_plan, b.pins_h + 0.1)
+  sketch solder_plan on xy(face) { solder = repeat(circle(d: 1.8), at: pins_at) }
+  solder = extrude(solder_plan, 0.5, down: true)
+  sketch pin_plan on xy(b.radio_rail - 1.5) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pin_plan, 1.5 + b.pcb + b.pins_h + 6)
+  color module "#14603a"
+  color can "#d6cfb4"
+  color snap "#dcae3c"
+  color joints "#d9c48a"
+  color words "#807a66"
+  color print "#f2f4f0"
+  color strip "#24272b"
+  color solder "#d9dcde"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

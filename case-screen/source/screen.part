@@ -1,0 +1,63 @@
+partdown 2
+part "OLED screen" {
+  use b = part("base.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 5 g
+  color "#1b4f9c"
+  bought
+  designation "0.96 inch OLED, SSD1306, I2C, 4 pins"
+  // rough: usual sizes for this kind of screen, checked against the listing's photo. Measure yours before printing
+  param board_x: length = 27.3 in 25..29 "Screen board width, along the case"
+  param board_y: length = 27.8 in 25..28.4 "Screen board height, across the case"
+  param glass_t: length = 1.5 in 1..2.5 "Glass thickness above the board"
+  param view_up: length = 2.25 in 0..5 "Picture's center above the board's center"
+  // The lid's window in front of it
+  param win_x: length = 23 in 20..25 "Window width"
+  param win_y: length = 12.2 in 10..14 "Window height"
+  param bevel: length = 1.4 in 0.6..1.8 "Slope round the window"
+  let cx = b.s3_end + b.bay / 2
+  let glass_z = b.rim + 2.6
+  let top = glass_z - glass_t
+  let pcb_t = 1.2
+  let pins_y = board_y / 2 - 1.5
+  let pins_at = row(from: [cx - 3.81, pins_y], to: [cx + 3.81, pins_y], count: 4)
+
+  sketch board_plan on xy(top) {
+    board = rect(board_x, board_y, center: [cx, 0], corner: 0.8) - repeat(circle(d: 2.4), at: grid(center: [cx, 0], count: [2, 2], step: [board_x - 3.8, board_y - 3.8])) - rect(13, 2.4, center: [cx, -board_y / 2 + 0.6])
+  }
+  board = extrude(board_plan, pcb_t, down: true)
+  sketch glass_plan on xy(top) { glass = rect(26.7, 19.2, center: [cx, view_up - 2.1]) }
+  glass = extrude(glass_plan, glass_t - 0.1)
+  // The dark area behind the window, and an example of what it could show
+  sketch dark_plan on xy(glass_z - 0.1) { dark = rect(25.2, 14.6, center: [cx, view_up]) }
+  dark = extrude(dark_plan, 0.05)
+  sketch lit_plan on xy(glass_z - 0.05) {
+    lit = text("SERVER OK", height: 2.2, font: bold, at: [cx, view_up + 2.6], align: center) + rect(20.6, 0.25, center: [cx, view_up + 1.6]) + text("5 tags  CH 203", height: 1.7, font: bold, at: [cx, view_up - 1.2], align: center) + text("last 12:04", height: 1.7, font: bold, at: [cx, view_up - 4.4], align: center)
+  }
+  lit = extrude(lit_plan, 0.04)
+  sketch solder_plan on xy(top) { solder = repeat(circle(d: 1.7), at: pins_at) }
+  solder = extrude(solder_plan, 0.9)
+  sketch strip_plan on xy(top - pcb_t) { strip = rect(10.2, 2.5, center: [cx, pins_y]) }
+  strip = extrude(strip_plan, b.pins_h, down: true)
+  sketch pins_plan on xy(top - pcb_t - b.pins_h) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pins_plan, 6, down: true)
+  // The small parts on its back, placed from a photo. Their heights are the usual ones for such parts
+  sketch parts_plan on xy(top - pcb_t) { parts = rect(1.30, 3.40, center: [cx + 11.67, 0.51]) + rect(1.30, 3.40, center: [cx + 9.67, 0.51]) + rect(1.30, 3.40, center: [cx + 7.63, 0.51]) + rect(1.30, 3.40, center: [cx + 5.72, 0.51]) + rect(1.30, 3.40, center: [cx + 3.91, 0.51]) + rect(1.30, 3.40, center: [cx + 2.14, 0.51]) + rect(1.30, 3.40, center: [cx + 0.33, 0.51]) + rect(1.30, 3.40, center: [cx + -1.49, 0.51]) + rect(1.30, 3.40, center: [cx + -4.88, 0.51]) + rect(1.30, 3.40, center: [cx + -6.70, 0.51]) + rect(1.30, 3.40, center: [cx + -9.58, 0.51]) + rect(1.30, 3.40, center: [cx + -12.05, 0.51]) + rect(1.35, 3.02, center: [cx + -6.12, 7.53]) + rect(2.56, 1.40, center: [cx + 8.07, 6.72]) }
+  back_parts = extrude(parts_plan, 0.9, down: true)
+  sketch chip_plan on xy(top - pcb_t) { chip = rect(2.70, 1.67, center: [cx + -2.56, 7.51]) }
+  chip = extrude(chip_plan, 1.25, down: true)
+  sketch legs_plan on xy(top - pcb_t) { legs = rect(1.21, 1.49, center: [cx + -2.37, 9.00]) + rect(1.07, 1.49, center: [cx + -1.42, 6.02]) + rect(1.12, 1.49, center: [cx + -3.40, 6.02]) }
+  chip_legs = extrude(legs_plan, 0.6, down: true)
+  sketch ribbon_plan on xy(top - pcb_t) { ribbon = rect(22.60, 6.28, center: [cx + -0.09, -7.12]) + rect(13.02, 3.58, center: [cx + -0.56, -11.81]) }
+  ribbon = extrude(ribbon_plan, 0.4, down: true)
+  color back_parts "#c9a27a"
+  color chip "#1d1f22"
+  color ribbon "#c8861f"
+  color glass "#30343a"
+  color dark "#050608"
+  color lit "#35d3f5"
+  color solder "#b9bec4"
+  color strip "#1d1f22"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
