@@ -221,8 +221,18 @@ function decorate() {
 		$("#lights").replaceChildren(...fresh.childNodes);
 		if (key?.startsWith("light")) document.querySelector(`[data-key="${key}"]`)?.focus();
 	}
+	spreadLights();
 	if (day) move(day);
 }
+
+/** Rows with about as many lights each, not one full row and a few lights below it */
+function spreadLights() {
+	const box = $("#lights"), count = box.childElementCount;
+	if (!count) return;
+	const rows = Math.ceil(count / Math.max(1, Math.floor(box.clientWidth / 64)));
+	box.style.setProperty("--row", Math.ceil(count / rows));
+}
+addEventListener("resize", spreadLights);
 
 /** The large picture next to the headline */
 function holidayPicture() {
@@ -1045,6 +1055,7 @@ function settings() {
 		const times = [row("screen_from", "Night starts", "", "time"), row("screen_to", "Night ends", "In the time zone above", "time")];
 		const more = h("div", {}, state,
 			row("screen_layout", "Layout", "Vertical has its top at the antenna", [[0, "Horizontal"], [1, "Horizontal, upside down"], [2, "Vertical"], [3, "Vertical, upside down"]]),
+			row("screen_clock", "Time format", "", [[0, "24-hour, 17:04"], [1, "12-hour, 5:04 PM"]]),
 			row("screen_light", "Brightness", "", [[0, "Low"], [1, "Medium"], [2, "High"]]),
 			row("screen_night", "At night", "", [[1, "Dim"], [2, "Turn off"], [0, "Same as by day"]]), times,
 			row("screen_sending", "Show pictures being sent", "Name and progress while a tag gets a picture", yes),

@@ -11,6 +11,7 @@ import struct
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import aiohttp
 from aiohttp import web
@@ -337,11 +338,13 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         for i in range(120):
             self.store.add(f"44670900000002{i:02X}", "A name that is far too long for it")
         drawn = screen.Screen(self.store)
+        for tag in self.store.tags.values():
+            tag["seen"] = at("2027-12-01T12:00")
         drawn.last, drawn.channel = f"{0x4467090000000200:016X}", 203
         self.store.tags[drawn.last] |= {"seen": at("2026-12-25T12:00"), "rssi": -100, "battery_mv": 3000}
         waits = list(self.store.tags)
-        for layout in ("0", "2"):
-            await self.post("save_apcfg", screen_layout=layout)
+        for layout, clock in (("0", "0"), ("2", "0"), ("0", "1"), ("2", "1")):
+            await self.post("save_apcfg", screen_layout=layout, screen_clock=clock)
             for text in (f"{day}T{time}" for time in ("00:00", "23:59") for day in (
                     "2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-02-14", "2027-03-17", "2027-03-28", "2027-07-04", "2027-10-31", "2027-11-25")):
                 for self.store.waiting in (lambda: [], lambda: waits):
@@ -356,6 +359,44 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 await self.post("save_apcfg", holidays=holidays)
                 plain[holidays] = drawn.page(at("2026-12-25T12:00") + 15).wire(0)
             self.assertNotEqual(plain["0"], plain["1"])
+
+    async def test_twelve_hour_clock(self):
+        at = lambda text: datetime.datetime.fromisoformat("2026-11-04T" + text + "+00:00").timestamp()
+        self.store.config |= {"timezone": "UTC0", "screen_from": "22:00", "screen_to": "07:00"}
+        self.assertEqual((await self.post("save_apcfg", screen_clock="2"))[0], 400)
+        drawn = screen.Screen(self.store)
+        self.assertEqual(drawn._time(at("17:04")), "17:04")
+        self.assertEqual((await self.post("save_apcfg", screen_clock="1"))[0], 200)
+        for given, wanted in (("00:00", "12:00 AM"), ("09:05", "9:05 AM"), ("12:00", "12:00 PM"), ("17:04", "5:04 PM"), ("23:59", "11:59 PM")):
+            self.assertEqual(drawn._time(at(given)), wanted)
+        for given, night in (("21:59", False), ("22:00", True), ("06:59", True), ("07:00", False), ("10:30", False)):
+            self.assertEqual(drawn.night(at(given)), night, given)  # night still goes by its own times
+
+    async def test_screen_counts_the_tags_that_talk(self):
+        now = 1_800_000_000
+        self.store.tags = {f"44670900000003{i:02X}": {"name": "", "delivered": "", "rssi": -60, "hw": 0x82} for i in range(31)}
+        tags = list(self.store.tags.values())
+        for tag in tags[:17]:
+            tag["seen"] = now - 60
+        tags[16]["seen"] = now - screen.SILENT_S - 1
+        self.store.config["holidays"] = 0
+        drawn = screen.Screen(self.store)
+
+        def shown(waiting=()):
+            self.store.waiting = lambda *carriers: dict.fromkeys(waiting)
+            with mock.patch.object(screen.Page, "text", autospec=True, return_value=0) as text:
+                drawn.page(now + 60 - now % 60 + 15)
+            return {str(call.args[3]) for call in text.call_args_list}
+        self.assertLessEqual({"16", "tags", "1 quiet"}, shown())
+        macs = list(self.store.tags)
+        self.assertIn("2 waiting", shown([macs[0], macs[1], macs[16], macs[30]]))  # not the ones that cannot get it
+        tags[16]["seen"] = now
+        self.assertLessEqual({"17", "Up to date"}, shown())
+        tags[0]["via"] = "24ghz"  # another radio's
+        drawn.carriers = ("subghz",)
+        self.assertIn("16", shown())
+        drawn.carriers, drawn.channel = ("24ghz", "ble"), "25"
+        self.assertLessEqual({"1", "tag", "CH 25"}, shown())
 
     async def test_new_tags_join_by_themselves(self):
         await self.halt()

@@ -156,7 +156,7 @@ footer a { color: var(--soft); }
 #scene svg { position: absolute; left: 0; bottom: 0; width: 100%; height: min(36vh, max(340px, 14vw)); }
 #scene .glow { animation: glow 3.4s ease-in-out infinite; }
 #lights { --u: clamp(1px, 0.055vw, 2px); display: flex; flex-wrap: wrap; }  /* larger in a very wide window */
-#lights a { position: relative; flex: 1 1 64px; height: calc(66 * var(--u)); container-type: inline-size; }
+#lights a { position: relative; flex: 1 1 calc(100% / var(--row, 20) - 1px); height: calc(66 * var(--u)); container-type: inline-size; }
 #lights a::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(36 * var(--u)); background: var(--garland) 0 0 / 100% 100%; }
 @container (min-width: 170px) { #lights a::before { background-size: calc(100% / 3) 100%; } }  /* an odd number, so that the light hangs from the middle of one */
 @container (min-width: 480px) { #lights a::before { background-size: calc(100% / 5) 100%; } }

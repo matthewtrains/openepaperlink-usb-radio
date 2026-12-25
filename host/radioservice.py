@@ -147,7 +147,9 @@ class RadioService(threading.Thread):
                         self.bluetooth_since = time.monotonic()
                     elif time.monotonic() - self.bluetooth_since > BLUETOOTH_PROVEN_S:
                         self.bluetooth_crashes = 0
-                self.screen.step(radio, self.state["channel"])
+                ghz24, subghz, _ = self._channel_now
+                self.screen.step(radio, [c for c in (subghz, ghz24) if c],
+                                 self.serving + ((tagimage.BLE,) if self._wants_bluetooth() and self.has_bluetooth() else ()))
                 if time.monotonic() - saved > SAVE_S:
                     self._count(time.monotonic() - saved)
                     saved = time.monotonic()

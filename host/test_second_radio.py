@@ -414,6 +414,8 @@ class SecondRadio(unittest.IsolatedAsyncioTestCase):
         self.start(c6, main=False)
         web = server.Server(self.store, *self.services)
         await self.until(lambda: web.screen_found() == "yes" and self.services[1].screen.sent)
+        drawn = self.services[1].screen
+        self.assertEqual((drawn.channel, set(drawn.carriers) >= {"24ghz", "subghz"}), ("203/25", True))
 
     async def test_s3_goes_before_the_c6(self):
         tag = OeplTag()

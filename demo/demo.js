@@ -97,7 +97,7 @@ function wait(mac) {
 
 // --- answers --------------------------------------------------------------------------------------
 
-const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", screen: 0, screen_layout: 0, screen_light: 1, screen_night: 1, screen_from: "22:00", screen_to: "07:00", screen_sending: 1, screen_waiting: 1, screen_checkin: 1, holidays: 1, repo: "", lowbatt: 2400, subghzchannel: 203, lock: 0, apstate: "1" };
+const config = { alias: "OpenEPaperLink", language: 0, preview: 1, showtimestamp: 0, timezone: "UTC0", screen: 0, screen_layout: 0, screen_clock: 0, screen_light: 1, screen_night: 1, screen_from: "22:00", screen_to: "07:00", screen_sending: 1, screen_waiting: 1, screen_checkin: 1, holidays: 1, repo: "", lowbatt: 2400, subghzchannel: 203, lock: 0, apstate: "1" };
 const STEPS = { 1: 1, 7: 1, 30: 6, 365: 24 };
 function history(mac, days) {
 	const t = tags.get(mac), step = STEPS[days], hour = Math.floor(now() / 3600), start = (Math.floor(hour / step) - days * 24 / step + 1) * step;

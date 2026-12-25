@@ -26,16 +26,16 @@ SAME, DIM, DARK = range(3)
 HOLIDAYS = json.loads((pathlib.Path(__file__).with_name("www") / "holidays.json").read_text(encoding="utf-8"))
 DAYS = {(1, 1): "newyear", (2, 14): "valentine", (3, 17): "patrick", (7, 4): "july", (10, 31): "halloween", (12, 25): "christmas"}
 # What the settings page can change; kept with the other settings in config.json
-DEFAULTS = {"screen": 0, "screen_layout": HORIZONTAL, "screen_light": 1, "screen_night": DIM, "screen_from": "22:00",
+DEFAULTS = {"screen": 0, "screen_layout": HORIZONTAL, "screen_clock": 0, "screen_light": 1, "screen_night": DIM, "screen_from": "22:00",
             "screen_to": "07:00", "screen_checkin": 1, "screen_sending": 1, "screen_waiting": 1,
             "holidays": 1} | {f"holiday_{key}": 1 for key in HOLIDAYS}  # these are for the web page too
-CHOICES = {"screen": 2, "screen_layout": 4, "screen_light": 3, "screen_night": 3, "screen_checkin": 2,
+CHOICES = {"screen": 2, "screen_layout": 4, "screen_clock": 2, "screen_light": 3, "screen_night": 3, "screen_checkin": 2,
            "screen_sending": 2, "screen_waiting": 2, "holidays": 2} | {f"holiday_{key}": 2 for key in HOLIDAYS}
 CONTRAST = [0x10, 0x60, 0xCF]
 NIGHT_CONTRAST = 1
 CYCLE_S, PAGE_S = 60, 6  # once in a cycle, the other pages take a turn this long
 SENDING_S, SENT_S = 15, 3  # a transfer without news ends; a finished one stays for a moment
-SILENT_S = 3600
+SILENT_S = 3600  # as on the web page: a tag has gone quiet then
 
 CHARS = ' !"#%&\'()*+,-./0123456789:=?ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
 FONT = bytes.fromhex(
@@ -262,7 +262,14 @@ class Screen:
         return local(self.store.config, when)
 
     def _time(self, when: float) -> str:
-        return self._local(when).strftime("%H:%M")
+        clock = self._local(when)
+        if self.setting("screen_clock"):
+            return f"{clock.hour % 12 or 12}:{clock.minute:02} {'PM' if clock.hour >= 12 else 'AM'}"
+        return clock.strftime("%H:%M")
+
+    def _head(self, page: Page, title: str, short: str, when: float) -> None:
+        """A long title leaves no room for a time with AM or PM."""
+        page.head(short if self.setting("screen_clock") and len(title) > 12 else title, self._time(when))
 
     def _name(self, mac: str) -> str:
         return self.store.tags[mac]["name"] or mac[-8:]
@@ -274,10 +281,18 @@ class Screen:
             return "?"
         return self._time(seen + 60) if seen + 60 > now else "soon"
 
+    def _mine(self) -> list[str]:
+        """The tags of the radio that has this screen"""
+        return self.store.reached_by(*self.carriers) if self.carriers else list(self.store.tags)
+
     def _home(self, page: Page, now: float, waiting: list[str]) -> None:
-        count, channel = str(len(self.store.tags)), f"CH {self.channel}" if self.channel else "Radio off"
+        heard = [t["seen"] for t in map(self.store.tags.get, self._mine()) if t.get("seen")]
+        talking = sum(now - seen <= SILENT_S for seen in heard)
+        waiting = [m for m in waiting if now - self.store.tags[m].get("seen", 0) <= SILENT_S]
+        count, channel = str(talking), f"CH {self.channel}" if self.channel else "Radio off"
         size, word = 2 if len(count) < 3 else 1, "tag" if count == "1" else "tags"
-        wait = f"{min(999, len(waiting))} waiting" if waiting else "Up to date"
+        quiet = min(999, len(heard) - talking)
+        wait = f"{min(999, len(waiting))} waiting" if waiting else f"{quiet} quiet" if quiet else "Up to date"
         clock = self._time(now)
         day = holiday(self.store.config, now) if self.channel else ""  # not while something is wrong
         festive = HOLIDAYS.get(day.removesuffix("_eve"))
@@ -327,11 +342,12 @@ class Screen:
 
     def _gather(self, page: Page, now: float, small: list[str]) -> None:
         """Between the server and the clock: more of them, or deeper snow, as the day goes on."""
+        end = 77 if self.setting("screen_clock") else 96  # where the clock begins
         if not small:
-            return page.snow(50, 96, 1 + 8 * self._day(now))
+            return page.snow(50, end, 1 + 8 * self._day(now))
         step = len(small[0]) + 3
-        for i in range(1 + int(self._day(now) * (47 // step))):
-            if 52 + i * step + len(small[0]) <= 96:
+        for i in range(1 + int(self._day(now) * ((end - 49) // step))):
+            if 52 + i * step + len(small[0]) <= end:
                 page.picture(52 + i * step, 62 - len(small), small)
 
     def _eve(self, page: Page, now: float, wait: str, festive: dict) -> None:
@@ -348,7 +364,7 @@ class Screen:
             page.center(102, wait)
             page.center(116, self._time(now))
         else:
-            page.head(eve["title"], self._time(now))
+            self._head(page, eve["title"], eve["short"], now)
             page.picture(2, 20, icon)
             page.picture(125 - len(icon[0]), 20, icon)
             page.center(20, " ".join(left), 1)
@@ -375,7 +391,7 @@ class Screen:
             page.center(90, "Next")
             page.center(102, self._next(self.last, now))
         else:
-            page.head(festive["check_in"][0] if festive else "LAST CHECK-IN", self._time(tag["seen"]))
+            self._head(page, *(festive["check_in"] if festive else ("LAST CHECK-IN", "CHECK-IN")), tag["seen"])
             if len(plain(name)) <= 10:
                 page.text(2, 17, plain(name), doublings=1)
             else:
@@ -456,7 +472,7 @@ class Screen:
                 page.text(page.width - 1, y + 19, when, "right")
                 page.line(y + 29)
             else:
-                page.text(2, 18 + 15 * i, cut(self._name(mac), 14))
+                page.text(2, 18 + 15 * i, cut(self._name(mac), 12 if self.setting("screen_clock") else 14))
                 page.text(page.width - 1, 18 + 15 * i, when, "right")
         if page.vertical:
             page.center(93, "Sent when")
@@ -469,7 +485,7 @@ class Screen:
         page = Page(self.setting("screen_layout") in (VERTICAL, VERTICAL_FLIPPED))
         with self.store.lock:
             tags = self.store.tags
-            waiting = sorted(self.store.waiting(), key=lambda m: -tags[m].get("seen", 0))
+            waiting = sorted(self.store.waiting(*self.carriers), key=lambda m: -tags[m].get("seen", 0))
             if self.sending and (now > self.sending["until"] or self.sending["mac"] not in tags):
                 self.sending = None
             moment = now % CYCLE_S
@@ -485,14 +501,15 @@ class Screen:
         return page
 
     def night(self, now: float) -> bool:
-        clock, start, end = self._time(now), self.setting("screen_from"), self.setting("screen_to")
+        clock, start, end = self._local(now).strftime("%H:%M"), self.setting("screen_from"), self.setting("screen_to")
         return start <= clock < end if start <= end else clock >= start or clock < end
 
     # --- sending it ----------------------------------------------------------------------------
 
-    channel = 0
+    channel = ""
+    carriers: tuple[str, ...] = ()
 
-    def step(self, radio: v2.Radio, channel: int) -> None:
+    def step(self, radio: v2.Radio, channels: list[int], carriers: tuple[str, ...]) -> None:
         """Called all the time; does something about twice a second at most."""
         if not radio.caps & v2.CAP_SCREEN:
             self.found = "old firmware"
@@ -500,7 +517,7 @@ class Screen:
         if time.monotonic() < self.next or radio.events:  # tags first
             return
         self.next = time.monotonic() + 0.5
-        self.channel = channel
+        self.channel, self.carriers = "/".join(map(str, channels)), carriers
         if time.monotonic() > self.next_question:
             self.next_question = time.monotonic() + 10
             self.found = "yes" if radio.screen_address() else "no"
