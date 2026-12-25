@@ -176,7 +176,7 @@ only. If you have such a tag, please report how it goes, also if it fails.
 | Sub-GHz | **works**, with a CC1101 | with a CC1101 |
 | Bluetooth | untested | untested |
 | 2.4 GHz | not possible | untested |
-| Optional screen | yes | no |
+| Optional screen | **works** | untested |
 
 So one ESP32-C6 is meant to serve all three kinds, or both boards can be used together. Then the ESP32-S3 takes the
 sub-GHz and Bluetooth tags, and the ESP32-C6 takes the sub-GHz ones over if the ESP32-S3 is missing.
@@ -185,7 +185,8 @@ sub-GHz and Bluetooth tags, and the ESP32-C6 takes the sub-GHz ones over if the 
 right after it started, the server switches it off again, so that the other tags go on. An ESP32-S3 needs firmware 41
 or newer. On a real one Bluetooth starts and keeps running, but no tag was there to try.
 
-**An ESP32-C6** needs at least 4 MB flash and its own USB port.
+**An ESP32-C6** needs at least 4 MB flash and its own USB port. For a small one with a screen, the parts, wiring, case and
+pictures are in **[case-c6](case-c6/README.md)**.
 
 1. Save what is on the board first: `esptool --port PORT read_flash 0 ALL backup.bin`
 2. Flash it: `esptool --chip esp32c6 --port PORT write_flash 0x0 firmware-bin/oepl_usb_radio_c6_untested.bin`
@@ -248,6 +249,8 @@ the ones from `case/`. The text on the screen in the picture is only an example.
 
 Peel the film off the screen, lay it in the lid and click the plate in. Connect the four wires with the USB cable
 unplugged, then close the case. `case-screen/source/` has the CAD source.
+
+**For an ESP32-C6 Super Mini, with a screen:** in its own folder, with instructions: [case-c6](case-c6/README.md). Not printed yet.
 
 **The compact one** is only a design so far: not printed, and its files are not in this repository yet.
 

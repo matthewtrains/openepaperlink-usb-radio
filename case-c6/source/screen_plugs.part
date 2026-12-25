@@ -1,0 +1,18 @@
+partdown 2
+part "Screen's Dupont plugs" {
+  use b = part("base.part")
+  use s = part("screen.part")
+  material "Nylon" (density: 0.0011 g/mm3)
+  mass 2 g
+  color "#4a5058"
+  bought
+  designation ""
+  // The screen's own four plugs, and those on 20 and 19 of the C6. GND and 3V3 come from the radio's, through Y wires
+  let bx = b.x0 + b.slide / 2 + 1.47
+  sketch c6_plan on xy(b.face_z + b.c6_t + b.pins_h) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: [[bx + 7.62, -7.62], [bx + 10.16, -7.62]]) }
+  c6_plugs = extrude(c6_plan, b.plug_h)
+  let z = s.top - s.pcb_t - b.pins_h
+  sketch screen_plan on xy(z) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: s.pins_at) }
+  screen_plugs = extrude(screen_plan, b.plug_h, down: true)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

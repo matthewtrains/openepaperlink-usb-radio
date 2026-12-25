@@ -1,0 +1,25 @@
+partdown 2
+part "Lid accents" {
+  use b = part("base.part")
+  use s = part("screen.part")
+  material "PLA"
+  color "#d97745"
+  made by print(walls: 3, infill: 15, multicolor: true, piece: "lid")
+  param deep: length = 0.6 in 0.4..1.2 "How deep the color goes"
+  let top_z = b.rim + 5
+  let hw = 10
+
+  // Orange borders round the vents, the name, and a ring at the foot of the mast. Three layers, so few color changes
+  let wave = formula(r, h, w, is: stroke([b.mast_x - sqrt(r * r - h * h), h], arc([b.mast_x - sqrt(r * r - h * h), -h], through: [b.mast_x - r, 0]), width: w))
+  let edged = formula(r, is: wave(r, hw + 1, 4.4) - wave(r, hw, 2))
+  sketch accents on xy(top_z) {
+    near = edged(15) + edged(21) + edged(27)
+    slots = repeat(rect(19.4, 4.4, corner: 2) - rect(17, 2, corner: 0.9), at: [[b.label_x, -3], [b.label_x, -8.6]])
+    ring = circle(d: 15.6, center: [b.mast_x, 0]) - circle(d: 11.6, center: [b.mast_x, 0])
+    words = text("OEPL", height: 5.4, font: bold, at: [b.label_x, 3.8], align: center)
+    frame_line = rect(s.win_x + 2 * s.bevel + 3, s.win_y + 2 * s.bevel + 3, center: [s.cx, s.view_up], corner: 3) - rect(s.win_x + 2 * s.bevel, s.win_y + 2 * s.bevel, center: [s.cx, s.view_up], corner: 2)
+    all = near + slots + ring + words + frame_line
+  }
+  inlay = extrude(accents, deep, down: true)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,18 @@
+partdown 2
+part "Dupont plugs" {
+  use b = part("base.part")
+  material "Nylon" (density: 0.0011 g/mm3)
+  mass 4 g
+  color "#4a5058"
+  bought
+  designation ""
+  // The plastic ends of the wires, pushed on: 0, 1, 4, 5, 6 and 7 of the C6, its GND and 3V3 on the other side, and all of the radio's
+  let bx = b.x0 + b.slide / 2 + 1.47
+  let z = b.face_z + b.c6_t + b.pins_h
+  let at_c6 = formula(i, is: [bx + 2.54 * i, 7.62])
+  sketch c6_plan on xy(z) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: [at_c6(2), at_c6(3), at_c6(6), at_c6(7), at_c6(8), at_c6(9), [bx + 2.54, -7.62], [bx + 5.08, -7.62]]) }
+  c6_plugs = extrude(c6_plan, b.plug_h)
+  sketch radio_plan on xy(b.radio_top - b.plug_h) { plugs = repeat(rect(2.5, 2.5) - rect(1, 1), at: grid(center: [b.r0 + b.play / 2 + 3.85, 0], count: [2, 4], step: [2.54, 2.54])) }
+  radio_plugs = extrude(radio_plan, b.plug_h)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

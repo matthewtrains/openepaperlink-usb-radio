@@ -1,0 +1,30 @@
+partdown 2
+part "Antenna mast" {
+  use b = part("base.part")
+  material "PLA"
+  color "#d97745"
+  made by print(walls: 3, infill: 25)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param bore_d: length = 4.4 in 3..6 "Channel for the wire"
+
+  let foot_top = b.rim + 2.6 - 0.3
+  let tip = b.shelf + b.wire + 2
+
+  // Square foot, held between the base and the lid
+  sketch foot_plan on xy(b.shelf) { foot = rect(13, 13, corner: 1.5, center: [b.mast_x, 0]) }
+  foot = extrude(foot_plan, foot_top - b.shelf)
+
+  // Slim mast with a rounded tip
+  sketch profile on xz {
+    half = path([b.mast_x, foot_top - 0.5], line([b.mast_x + 5.5, foot_top - 0.5]), line([b.mast_x + 5.5, foot_top + 4]), line([b.mast_x + 3.9, tip - 3.9]), arc([b.mast_x, tip], center: [b.mast_x, tip - 3.9], way: ccw))
+  }
+  mast = revolve(profile, axis: y, at: b.mast_x)
+
+  // Straight channel for the wire, wide at the bottom so it feeds in easily
+  sketch channel_plan on xz {
+    half = polygon([[b.mast_x, b.shelf - 1], [b.mast_x + 5, b.shelf - 1], [b.mast_x + 5, b.shelf], [b.mast_x + bore_d / 2, b.shelf + 6], [b.mast_x + bore_d / 2, tip - 4.2], [b.mast_x, tip - 2]])
+  }
+  channel = cut(channel_plan, axis: y, at: b.mast_x)
+  frame print_bed = place(foot.bottom, at: [b.mast_x, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

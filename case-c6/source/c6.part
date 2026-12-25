@@ -1,0 +1,48 @@
+partdown 2
+part "ESP32-C6 Super Mini" {
+  use b = part("base.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 3 g
+  color "#17191c"
+  bought
+  designation "ESP32-C6 Super Mini, 20 pins, USB-C"
+  // rough: stand-in drawn from the seller's photo, scaled by its pin spacing. Upside down, as it sits in the case
+  let x1 = b.x0 + b.slide / 2
+  let face = b.face_z + 0.1
+  let pins_at = grid(center: [x1 + 1.47 + 11.43, 0], count: [10, 2], step: [2.54, 15.24])
+  sketch board_plan on xy(b.face_z) { board = rect(b.c6_l, b.c6_w, center: [x1 + b.c6_l / 2, 0], corner: 0.3) }
+  board = extrude(board_plan, b.c6_t)
+  sketch usb_plan on yz(x1 - 2.1) { usb = rect(8.9, 3.2, center: [0, b.face_z - 1.55], corner: 1.2) }
+  usb = extrude(usb_plan, 7.4)
+  sketch mouth_plan on yz(x1 + 4) { mouth = rect(8.3, 2.5, center: [0, b.face_z - 1.55], corner: 1.2) }
+  mouth = cut(mouth_plan, depth: 6.2)
+  sketch tongue_plan on yz(x1 - 1.6) { tongue = rect(6.6, 0.7, center: [0, b.face_z - 1.55]) }
+  tongue = extrude(tongue_plan, 5.7)
+  sketch keys_plan on xy(face) { keys = repeat(rect(2.4, 3.8), at: [[x1 + 8.6, 4.4], [x1 + 8.6, -4.6]]) }
+  keys = extrude(keys_plan, 1.4, down: true)
+  sketch press_plan on xy(b.face_z - 1.3) { press = repeat(circle(d: 1.5), at: [[x1 + 8.6, 4.4], [x1 + 8.6, -4.6]]) }
+  press = extrude(press_plan, 0.5, down: true)
+  sketch chip_plan on xy(face) { chip = move(turn(rect(5, 5), 45 deg), by: [x1 + 15.1, 0]) }
+  chip = extrude(chip_plan, 0.95, down: true)
+  sketch small_plan on xy(face) { small = rect(2.4, 1.6, center: [x1 + 11.6, 4.8]) + rect(2, 2.6, center: [x1 + 12.6, -5.2]) + rect(2, 2.6, center: [x1 + 17.6, -5.2]) + rect(1.8, 2, center: [x1 + 8.8, 0.8]) + rect(2.2, 1.2, center: [x1 + 5, -5.6]) }
+  small = extrude(small_plan, 1, down: true)
+  sketch rgb_plan on xy(face) { rgb = rect(2, 2, center: [x1 + 15, 5.6]) }
+  rgb = extrude(rgb_plan, 1, down: true)
+  sketch aerial_plan on xy(face) { aerial = rect(2, 6.4, center: [x1 + 24.4, 1.4]) }
+  aerial = extrude(aerial_plan, 1.2, down: true)
+  sketch strips_plan on xy(b.face_z + b.c6_t - 0.1) { strips = repeat(rect(25.4, 2.5), at: [[x1 + 12.9, 7.62], [x1 + 12.9, -7.62]]) }
+  strips = extrude(strips_plan, b.pins_h + 0.1)
+  sketch solder_plan on xy(face) { solder = repeat(circle(d: 1.5), at: pins_at) }
+  solder = extrude(solder_plan, 0.6, down: true)
+  sketch pin_plan on xy(b.rail_z) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pin_plan, b.tails + b.c6_t + b.pins_h + 6)
+  color usb "#c5c8cc"
+  color keys "#c5c8cc"
+  color press "#22252a"
+  color rgb "#f1f2ee"
+  color aerial "#c3262c"
+  color strips "#24272b"
+  color solder "#d9dcde"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

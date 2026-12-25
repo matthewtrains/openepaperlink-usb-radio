@@ -69,14 +69,15 @@ menu "OEPL USB radio"
   endmenu
 
   menu "Screen wiring (optional SSD1306)"
-    depends on !OEPL_24GHZ_SUPPORT
     config SCREEN_SDA_GPIO
       int "SDA"
       range 0 48
+      default 19 if IDF_TARGET_ESP32C6
       default 2
     config SCREEN_SCL_GPIO
       int "SCL"
       range 0 48
+      default 20 if IDF_TARGET_ESP32C6
       default 1
   endmenu
 

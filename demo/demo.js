@@ -155,7 +155,7 @@ async function answer(path, form) {
 	case "get_db": return { tags: [...tags.values()] };
 	case "get_ap_config": return config;
 	case "sysinfo": return { alias: config.alias, radio_tx: 480 + (now() - started) * 2, radio_rx: 260 + now() - started, screen: "yes", radio_error: "", radio_reconnects: 0, currtime: now() };
-	case "radio_firmware": return [{ key: "main", version: 41, newest: 41, by_hand: false, connected: true, updating: false, progress: null, note: "" }];
+	case "radio_firmware": return [{ key: "main", version: 43, newest: 43, by_hand: false, connected: true, updating: false, progress: null, note: "" }];
 	case "activity": return { events, checkins };
 	case "history": return history(mac, +new URLSearchParams(path.split("?")[1]).get("days") || 7);
 	case "updates": case "update_check": return updates();

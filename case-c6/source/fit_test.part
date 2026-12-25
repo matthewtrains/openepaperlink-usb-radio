@@ -1,0 +1,38 @@
+partdown 2
+part "Screen fit test" {
+  use b = part("base.part")
+  use s = part("screen.part")
+  use l = part("lid.part")
+  material "PLA"
+  color "#9fb4a8"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // The lid's own window and seat, cut down to a quick print: lay the screen in, face down. It follows the lid's sizes
+  let len = s.board_x + 2 * l.slack + 3.6 + 2
+  let t = 2.4
+  sketch plan on xy { plate = rect(len, b.iw + 3.2, corner: 1.5) }
+  plate = extrude(plan, t)
+  sketch sides_shape on xy(t - 0.2) { sides = rect(len, b.iw + 3.2, corner: 1.5) - rect(len + 2, b.iw) }
+  sides = extrude(sides_shape, 4.3)
+  sketch stops_shape on xy(t - 0.2) { stops = repeat(rect(1.2, 4), at: grid(center: [0, 0], count: [2, 2], step: [2 * l.stop_x, 21.4])) }
+  stops = extrude(stops_shape, 4.3)
+  // The lid's ribs and clip posts, to try the back plate too
+  sketch ribs_shape on xy(t - 0.2) { ribs = repeat(rect(1.6, l.rib + 0.2), at: grid(center: [0, 0], count: [2, 2], step: [20, b.iw - l.rib + 0.2])) }
+  ribs = extrude(ribs_shape, 2.8)
+  let up = b.rim + 2.6 + t
+    let reach = l.post_x - l.grip_x
+  let grip_z = up - l.back_low + reach
+  sketch clip_posts_shape on xz(0) {
+    one = polygon([[l.post_x, t - 0.2], [l.post_x, grip_z - reach], [l.grip_x, grip_z], [l.post_x, grip_z + reach], [l.post_x + 1.8, grip_z + reach], [l.post_x + 1.8, t - 0.2]])
+    both_sides = one + mirror(one, across: y)
+  }
+  clip_posts = extrude(clip_posts_shape, 4)
+  // Turned over, so the picture's center is on the other side of the middle
+  sketch window_plan on xy(t) { window = rect(s.win_x, s.win_y, center: [0, -s.view_up], corner: 0.6) }
+  window = cut(window_plan, depth: t)
+  sketch room_plan on xy(t) { room = rect(12.4, 3.6, center: [0, 0.2 - s.pins_y]) }
+  solder_room = cut(room_plan, depth: 0.8)
+  window_slope = chamfer(edges(plate.bottom, window.walls), s.bevel)
+  frame print_bed = place(plate.bottom, at: [0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

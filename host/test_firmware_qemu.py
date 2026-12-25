@@ -84,7 +84,7 @@ class Firmware(unittest.TestCase):
     def test_reports_missing_module(self):
         self.assertEqual(self.radio.wiring, 0)
         self.assertFalse(self.radio.caps & v2.CAP_SUBGHZ)
-        self.assertEqual(self.radio.fw_version, 41)
+        self.assertEqual(self.radio.fw_version, 43)
 
     def test_refuses_unknown_channel(self):
         for channel in (99, 106, 150, 206):
@@ -201,7 +201,7 @@ class Firmware(unittest.TestCase):
         time.sleep(5.5)  # the firmware leaves protocol v2 after 5 s without a word
         again = v2.Radio(self.port, reply_timeout=0.5)
         again.connect(timeout=15)
-        self.assertEqual(again.fw_version, 41)
+        self.assertEqual(again.fw_version, 43)
 
 
 if __name__ == "__main__":

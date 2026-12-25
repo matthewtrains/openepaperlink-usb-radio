@@ -4,7 +4,7 @@
 // the screen shows can change without new firmware. Only three pictures are drawn here, for when there
 // is no computer to do it: starting, no server and radio error.
 //
-// A task on the second core talks to the screen, so tags are answered on time with or without one.
+// A task of low priority talks to the screen, on the second core if there is one, so tags are answered on time with or without one.
 
 #include <stdbool.h>
 #include <stddef.h>

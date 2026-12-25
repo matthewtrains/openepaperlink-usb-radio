@@ -258,6 +258,10 @@ class Server:
             return web.Response(status=404)
         return web.json_response(kind.as_json())
 
+    def screen_found(self) -> str:
+        found = [r.screen.found for r in (self.radio, self.second) if r and r.screen.found]
+        return "yes" if "yes" in found else found[0] if found else ""
+
     def config(self) -> dict:
         channel = self.radio.channel if self.radio else self.store.config.get("subghzchannel", 0)
         more = {"ble": self.store.config.get("ble", 0)} if self.radio else {}
@@ -278,7 +282,7 @@ class Server:
             "channel": 0, "radio_tx": state.get("tx", 0), "radio_rx": state.get("rx", 0), "heapsize": 0, "fssize": 0,
             "resetreason": "", "crashed": False, "currtime": int(time.time()), "has_sws_flasher": 0,
             "hasC6": 0, "hasH2": 0, "hasTslr": 0, "hasFlasher": 0,
-            "screen": self.radio.screen.found if self.radio else "",
+            "screen": self.screen_found(),
             # untested on real tags; the page shows its settings once there has been one
             "radio2": {"found": second["reconnects"] >= 0, "connected": second["connected"], "error": second["error"],
                        "subghz": bool(self.second and self.second.caps & v2.CAP_SUBGHZ)},

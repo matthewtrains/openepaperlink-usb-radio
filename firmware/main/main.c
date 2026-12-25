@@ -25,9 +25,7 @@
 #include "blockcache.h"
 #include "ble.h"
 #include "SubGigRadio.h"
-#ifndef CONFIG_OEPL_24GHZ_SUPPORT
 #include "screen.h"
-#endif
 
 
 static const char *TAG = "MAIN";
@@ -312,11 +310,9 @@ void countSlots() {
 
 // capabilities, for CAP> and HELLO_REPLY
 static uint16_t radioCaps() {
-    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_UPDATE | V2_CAP_BLE;
+    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_UPDATE | V2_CAP_BLE | V2_CAP_SCREEN;
 #ifdef CONFIG_OEPL_24GHZ_SUPPORT
     caps |= V2_CAP_24GHZ;
-#else
-    caps |= V2_CAP_SCREEN;
 #endif
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     if (curSubGhzChannel != NO_SUBGHZ_CHANNEL) caps |= V2_CAP_SUBGHZ;
@@ -594,7 +590,6 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
                 }
             }
             break;
-#ifndef CONFIG_OEPL_24GHZ_SUPPORT
         case V2_SCREEN_DATA: {
             const struct v2ScreenData *d = (const struct v2ScreenData *) payload;
             if (len <= sizeof(*d)) nak(reply, V2_NAK_BAD_LENGTH);
@@ -620,7 +615,6 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
             }
             break;
         }
-#endif
         default:
             if (updateRequest(type, payload, len, reply)) break;
             if (bleRequest(type, payload, len, reply)) break;
@@ -980,9 +974,7 @@ void app_main(void) {
        ESP_LOGI(TAG,"CC1101 detected.");
     }
 #endif
-#ifndef CONFIG_OEPL_24GHZ_SUPPORT
     screenInit();
-#endif
     cacheInit();  // last: takes what is left of the heap
 
     pr("RES>");
@@ -1082,9 +1074,7 @@ void app_main(void) {
             }
 
             blePoll(v2Active());
-#ifndef CONFIG_OEPL_24GHZ_SUPPORT
             screenLink(v2Active());
-#endif
             updatePoll();
 
             if (blockStartTimer) {

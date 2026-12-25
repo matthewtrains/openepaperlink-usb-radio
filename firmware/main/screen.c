@@ -16,8 +16,13 @@
 
 static const char *TAG = "SCREEN";
 
-#define PIN_OK(n) ((n) != 19 && (n) != 20 && !((n) >= 22 && (n) <= 37) && (n) != 0 && (n) != 3 && \
-                   (n) != 45 && (n) != 46 && (n) != 43 && (n) != 44 && (n) != CONFIG_SCK_GPIO && \
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+#define USABLE(n) ((n) <= 23 && (n) != 8 && (n) != 9 && (n) != 12 && (n) != 13 && (n) != 15 && (n) != 16 && (n) != 17)
+#else
+#define USABLE(n) ((n) != 19 && (n) != 20 && !((n) >= 22 && (n) <= 37) && (n) != 0 && (n) != 3 && \
+                   (n) != 45 && (n) != 46 && (n) != 43 && (n) != 44)
+#endif
+#define PIN_OK(n) (USABLE(n) && (n) != CONFIG_SCK_GPIO && \
                    (n) != CONFIG_MOSI_GPIO && (n) != CONFIG_MISO_GPIO && (n) != CONFIG_CSN_GPIO && \
                    (n) != CONFIG_GDO0_GPIO && (n) != CONFIG_GDO2_GPIO)
 _Static_assert(PIN_OK(CONFIG_SCREEN_SDA_GPIO) && PIN_OK(CONFIG_SCREEN_SCL_GPIO) &&
@@ -346,7 +351,7 @@ void screenInit(void) {
     linkChangedMs = getMillis();
     // searching for a screen that is not there is no error
     esp_log_level_set("i2c.master", ESP_LOG_NONE);
-    xTaskCreatePinnedToCore(screenTask, "screen", 4096, NULL, 1, NULL, 1);
+    xTaskCreatePinnedToCore(screenTask, "screen", 4096, NULL, 1, NULL, portNUM_PROCESSORS - 1);
 }
 
 bool screenPresent(void) { return present; }

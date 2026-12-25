@@ -407,6 +407,14 @@ class SecondRadio(unittest.IsolatedAsyncioTestCase):
         self.services[0].set_channel(100)  # its setting counts for the C6 too
         await self.until(lambda: self.c6.subghz == 100)
 
+    async def test_screen_on_the_c6(self):
+        c6 = FakeC6(cc1101=True)
+        c6.caps |= v2.CAP_SCREEN
+        self.store.config["screen"] = 1
+        self.start(c6, main=False)
+        web = server.Server(self.store, *self.services)
+        await self.until(lambda: web.screen_found() == "yes" and self.services[1].screen.sent)
+
     async def test_s3_goes_before_the_c6(self):
         tag = OeplTag()
         self.start(FakeC6(tags=(A, D), ble=(tag,), cc1101=True), main=FakeS3(ble=(tag,)))
