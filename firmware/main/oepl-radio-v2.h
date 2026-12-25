@@ -69,6 +69,12 @@ enum v2Type {  // values for v2Header.type
     V2_BLE_CONNECT = 0x31,
     V2_BLE_WRITE = 0x32,
     V2_BLE_DISCONNECT = 0x33,
+    // only the USB radio, see V2_CAP_UPDATE
+    V2_FW_INFO = 0x38,
+    V2_FW_BEGIN = 0x39,
+    V2_FW_DATA = 0x3A,
+    V2_FW_END = 0x3B,
+    V2_FW_KEEP = 0x3C,
     // radio -> S3, events
     V2_CHECKIN = 0x40,
     V2_DATA_NEEDED = 0x41,
@@ -110,6 +116,7 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_SCREEN (1 << 7)      // SCREEN_*. Set with or without a screen connected
 #define V2_CAP_24GHZ (1 << 8)       // only the USB radio: it answers tags on 802.15.4
 #define V2_CAP_BLE (1 << 9)         // BLE_*
+#define V2_CAP_UPDATE (1 << 10)     // FW_*: new firmware over the cable
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -120,6 +127,23 @@ struct v2Hello {
     uint8_t protoMajor;
     uint8_t protoMinor;
     uint16_t wantedCaps;
+} __attribute__((packed));
+
+// FW_BEGIN, then FW_DATA in order, then FW_END: checks it, and the radio restarts with it. It is on trial then and
+// goes back to the old one unless FW_KEEP arrives. FW_INFO, FW_END and FW_KEEP have no payload. Answered with ACK,
+// for FW_INFO with v2FwInfo in it. Send the next one only after the answer: writing flash stops everything else.
+struct v2FwInfo {
+    uint8_t onTrial;
+    char    version[32];  // "41-usb": number and kind of board
+} __attribute__((packed));
+
+struct v2FwBegin {
+    uint32_t size;
+} __attribute__((packed));
+
+struct v2FwData {
+    uint32_t offset;
+    uint8_t  bytes[];
 } __attribute__((packed));
 
 // HEARTBEAT and GET_STATS have no payload; both are answered with STATUS.

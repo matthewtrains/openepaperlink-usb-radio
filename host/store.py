@@ -300,17 +300,17 @@ class Store:
         with self.lock:
             return self._kind(mac).packed
 
-    def reached_by(self, carrier: str) -> list[str]:
+    def reached_by(self, *carriers: str) -> list[str]:
         """The tags this radio may have to answer; one that nobody has heard yet counts for all but Bluetooth."""
         with self.lock:
-            fits = (carrier,) if carrier == tagimage.BLE else (carrier, None)
+            fits = carriers if carriers == (tagimage.BLE,) else (*carriers, None)
             return [mac for mac in self.tags if self.carrier(mac) in fits]
 
-    def waiting(self, carrier: str | None = None) -> dict[str, Offer]:
+    def waiting(self, *carriers: str) -> dict[str, Offer]:
         """What the tags do not have yet; a command goes before a picture."""
         with self.lock:
-            if carrier:
-                mine = set(self.reached_by(carrier))
+            if carriers:
+                mine = set(self.reached_by(*carriers))
                 return {mac: offer for mac, offer in self.waiting().items() if mac in mine}
             out = {mac: p for mac, p in self.pictures.items()
                    if self.tags[mac]["delivered"] != p.version.hex()

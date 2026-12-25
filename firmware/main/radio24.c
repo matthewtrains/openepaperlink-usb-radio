@@ -1,10 +1,11 @@
-// The 2.4 GHz (IEEE 802.15.4) radio of an ESP32-C6, instead of radio.c. From radio.c of
+// The 2.4 GHz (IEEE 802.15.4) radio of an ESP32-C6 and the optional CC1101 next to it, instead of radio.c. From radio.c of
 // OpenEPaperLink's ESP32-C6 firmware. UNTESTED on real tags.
 
 #include "radio.h"
 
 #include <string.h>
 
+#include "SubGigRadio.h"
 #include "esp_err.h"
 #include "esp_ieee802154.h"
 #include "esp_log.h"
@@ -99,6 +100,11 @@ bool radioTxBusy(void) {
 
 bool radioTx(uint8_t *packet) {
     static uint8_t txBuffer[128];
+    if (((const struct MacFrameNormal *) (packet + 1))->pan == PROTO_PAN_ID_SUBGHZ) {
+        if (SubGig_radioTx(packet) != SUBGIG_ERR_NONE) return false;  // returns after the frame is sent
+        radioTxFrames++;
+        return true;
+    }
     if (!curChannel) return false;
     while (radioTxBusy()) {
     }
@@ -126,9 +132,19 @@ void radioSetChannel(uint8_t channel) {
     }
 }
 
+static int8_t subGhzRx(uint8_t *data) {
+    if (!gSubGigData.Enabled) return 0;
+    const int8_t ret = SubGig_commsRxUnencrypted(data);
+    if (ret <= 0) return 0;
+    lastRxAgeUs = 0;  // read right after its interrupt
+    lastRxSfdUs = esp_timer_get_time();
+    radioRxFrames++;
+    return ret;
+}
+
 int8_t commsRxUnencrypted(uint8_t *data) {
     static struct rxItem item;
-    if (xQueueReceive(rxQueue, &item, 0) != pdTRUE) return 0;
+    if (xQueueReceive(rxQueue, &item, 0) != pdTRUE) return subGhzRx(data);
     lastRxAgeUs = esp_timer_get_time() - item.sfdTime;
     lastRxSfdUs = item.sfdTime;
     lastRxRssi = item.rssi;

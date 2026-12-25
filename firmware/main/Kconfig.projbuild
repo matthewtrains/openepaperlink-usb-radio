@@ -11,14 +11,14 @@ menu "OEPL USB radio"
 
   config OEPL_ALLOW_LIST_ONLY
     bool "Only ever answer tags on the allow-list"
-    default y
+    default n
     help
-      The computer has to name every tag this radio may answer. Keep this on while testing near
-      a production access point.
+      The computer has to name every tag this radio may answer, and its setting for new tags does
+      nothing. Only for testing near a production access point.
 
   config OEPL_SUBGIG_SUPPORT
     bool
-    default y if !IDF_TARGET_ESP32C6
+    default y
 
   config OEPL_24GHZ_SUPPORT
     bool
@@ -33,36 +33,43 @@ menu "OEPL USB radio"
     bool "Verbose debug logging"
     default n
 
+  # On an ESP32-C6 as OpenEPaperLink's own firmware for it has them
   menu "CC1101 wiring"
     depends on OEPL_SUBGIG_SUPPORT
     config SCK_GPIO
       int "SCK"
       range 0 48
+      default 0 if IDF_TARGET_ESP32C6
       default 12
     config MOSI_GPIO
       int "MOSI"
       range 0 48
+      default 1 if IDF_TARGET_ESP32C6
       default 11
     config MISO_GPIO
       int "MISO"
       range 0 48
+      default 7 if IDF_TARGET_ESP32C6
       default 13
     config CSN_GPIO
       int "CSN"
       range 0 48
+      default 4 if IDF_TARGET_ESP32C6
       default 10
     config GDO0_GPIO
       int "GDO0"
       range 0 48
+      default 5 if IDF_TARGET_ESP32C6
       default 5
     config GDO2_GPIO
       int "GDO2"
       range 0 48
+      default 6 if IDF_TARGET_ESP32C6
       default 6
   endmenu
 
   menu "Screen wiring (optional SSD1306)"
-    depends on OEPL_SUBGIG_SUPPORT
+    depends on !OEPL_24GHZ_SUPPORT
     config SCREEN_SDA_GPIO
       int "SDA"
       range 0 48

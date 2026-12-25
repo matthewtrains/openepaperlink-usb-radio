@@ -10,6 +10,6 @@
 
 #include "v2link.h"
 
-void bleInit(void);
+// Nothing of it runs before the computer switches it on: a radio without Bluetooth tags behaves as if it were not there
 bool bleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply *reply);  // false: not for Bluetooth
 void blePoll(bool linked);  // call every loop pass; linked: the computer is there

@@ -935,12 +935,43 @@ function updateSection() {
 		if (update?.unproven && box.isConnected) setTimeout(reload, 4000);
 	};
 	draw();
+	const radio = radioFirmware();
 	reload().then(async () => {
 		if (!update || update.latest) return;  // a server that just started has not looked yet
 		await fetch("update_check", { method: "POST" }).catch(() => null);
 		reload();
 	});
-	return [h("h2", {}, "Updates"), box];
+	return [h("h2", {}, "Updates"), box, radio];
+}
+
+// The firmware of the ESP32s. The server has the newest one with it, so nothing is downloaded here
+function radioFirmware() {
+	const box = h("div", { class: "ruled", hidden: true });
+	let timer;
+	const install = async r => {
+		if (!await ask(`Update the ${names[r.key]}?`, "This takes about a minute, and tags are not answered meanwhile. The radio keeps its old firmware and goes back to it if the new one does not work. Leave it plugged in.", "Update")) return;
+		await post("radio_update", { key: r.key });
+		load();
+	};
+	const names = { main: "radio", second: "2.4 GHz radio" };
+	const load = async () => {
+		clearTimeout(timer);
+		const list = await getJson("radio_firmware").catch(() => null);
+		if (list) {
+			box.hidden = !list.length;
+			box.replaceChildren(...list.map(r => {
+				const name = names[r.key][0].toUpperCase() + names[r.key].slice(1);
+				const state = r.updating ? r.progress === null ? "Restarting with the new firmware and checking it." : `Sending the new firmware: ${Math.round(r.progress * 100)}%. Leave it plugged in.`
+					: r.note || (r.by_hand ? "This firmware cannot be updated from here. Install the newest one once with a computer, then it can."
+						: r.newest > r.version ? `Version ${r.newest} is available.` : "This is the newest version.");
+				return h("div", { class: "setting" }, h("div", {}, `${name}: firmware ${r.version}`, h("small", { "aria-live": "polite" }, state)),
+					r.newest > r.version && h("button", { type: "button", class: "main", disabled: r.updating || !r.connected || undefined, onclick: () => install(r) }, "Update radio"));
+			}));
+		}
+		if (box.isConnected) timer = setTimeout(load, list?.some(r => r.updating) ? 1000 : 15000);
+	};
+	setTimeout(load);  // once it is on the page
+	return box;
 }
 
 function settings() {
@@ -1032,18 +1063,23 @@ function settings() {
 		getJson("sysinfo").then(i => { state.textContent = missing[i.screen] || ""; state.hidden = !state.textContent; }).catch(() => {});
 		return [h("h2", {}, "Screen"), h("div", { class: "ruled" }, head, more)];
 	};
-	// only there once an ESP32-C6 has been connected
+	// only there once a radio that can do either has been connected
 	const secondRadio = () => {
+		let channel;
 		const state = h("p", { role: "status" });
 		const box = h("div", { hidden: true }, h("h2", {}, "2.4 GHz and Bluetooth (untested)"),
 			h("p", { class: "soft" }, "This part has never been tried with real tags. If you use it, please report how it goes."),
 			h("div", { class: "ruled" }, state,
-				row("channel", "2.4 GHz channel", "Tags search for it by themselves", [[0, "Off"], ...[11, 15, 20, 25, 26].map(c => [c, c])]),
-				row("ble", "Bluetooth tags", "Both share one antenna, so 2.4 GHz tags miss a little while this is on", yes)));
+				channel = row("channel", "2.4 GHz channel", "Tags search for it by themselves", [[0, "Off"], ...[11, 15, 20, 25, 26].map(c => [c, c])]),
+				row("ble", "Bluetooth tags", "Off unless you need it. If the radio cannot cope, it is switched off by itself", yes)));
 		getJson("sysinfo").then(i => {
-			box.hidden = !i.radio2?.found;
-			state.className = i.radio2?.connected ? "soft" : "bad";
-			state.textContent = i.radio2?.connected ? "The radio is online." : i.radio2?.error || "";
+			const c6 = i.radio2?.found;
+			box.hidden = !c6 && !i.bluetooth?.found && !i.bluetooth?.note;
+			channel.hidden = !c6;
+			const bad = i.bluetooth?.note || (c6 && !i.radio2.connected ? i.radio2.error : "");
+			state.className = bad ? "bad" : "soft";
+			state.textContent = bad || (c6 ? "The ESP32-C6 is online" + (i.radio2.subghz ? ", with a sub-GHz module." : ".") : "");
+			state.hidden = !state.textContent;
 		}).catch(() => {});
 		return box;
 	};

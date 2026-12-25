@@ -16,7 +16,9 @@ import v2link as v2
 log = logging.getLogger("bluetooth")
 
 COMPANY_OEPL, COMPANY_GICISKY = 0x1337, 0x5053
-SCAN_EVERY_MS, SCAN_FOR_MS = 320, 30  # listens a tenth of the time, as 2.4 GHz tags share the antenna
+SCAN_EVERY_MS, SCAN_FOR_MS = 320, 160
+SCAN_SHARED_MS = 30  # an ESP32-C6 hears its 2.4 GHz tags with the same antenna
+AGAIN_S = 30  # the radio could not start Bluetooth
 CHECKIN_S = 60  # a tag advertises all the time; it counts as one check-in this often
 NEAR_S = 180  # a tag that has not been heard for this long is not tried
 CONNECT_S, ANSWER_S, CLOSE_S = 45, 30, 10
@@ -181,6 +183,7 @@ class BleTags:
         """A radio that just connected knows nothing."""
         self.heard: dict[str, tuple[bytes, int, float, float]] = {}  # tag -> address, its type, last heard, last counted
         self.scanning: bool | None = None
+        self.next_try = 0.0
         self.job = None  # the protocol of the transfer that runs now
         self.mac = ""
         self.offer = None
@@ -262,8 +265,17 @@ class BleTags:
 
     def step(self, radio: v2.Radio, wanted: bool) -> None:
         if self.scanning is not wanted:
-            radio.request(v2.BLE_SCAN, struct.pack("<BHH", wanted, SCAN_EVERY_MS, SCAN_FOR_MS))
-            self.scanning = wanted
+            if time.monotonic() < self.next_try:
+                return
+            window = SCAN_SHARED_MS if radio.caps & v2.CAP_24GHZ else SCAN_FOR_MS
+            try:
+                radio.request(v2.BLE_SCAN, struct.pack("<BHH", wanted, SCAN_EVERY_MS, window))
+            except v2.Refused as err:
+                self.next_try = time.monotonic() + AGAIN_S
+                self.error = "The radio could not start Bluetooth."
+                log.warning("cannot start: %s", err)
+                return
+            self.scanning, self.error = wanted, ""
         now = time.monotonic()
         if self.state == "idle":
             if wanted:

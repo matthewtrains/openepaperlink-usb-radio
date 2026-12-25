@@ -11,6 +11,7 @@ HELLO, HEARTBEAT, SET_CONFIG, SET_PENDING, CANCEL_PENDING, DATA_CHUNK = 1, 2, 3,
 GET_STATS, ALLOW_CLEAR, ALLOW_ADD = 8, 9, 10
 SCREEN_DATA, SCREEN_SHOW, SCREEN_READ = 0x20, 0x21, 0x22
 BLE_SCAN, BLE_CONNECT, BLE_WRITE, BLE_DISCONNECT = 0x30, 0x31, 0x32, 0x33
+FW_INFO, FW_BEGIN, FW_DATA, FW_END, FW_KEEP = 0x38, 0x39, 0x3A, 0x3B, 0x3C
 CHECKIN, DATA_NEEDED, BLOCK_SERVED, XFER_COMPLETE, XFER_TIMEOUT = 0x40, 0x41, 0x42, 0x43, 0x44
 TAG_RETURN_DATA = 0x45
 BLE_ADV, BLE_STATE, BLE_NOTIFY, BLE_WRITTEN = 0x50, 0x51, 0x52, 0x53
@@ -20,6 +21,7 @@ CAP_SUBGHZ = 1 << 2
 CAP_SCREEN = 1 << 7
 CAP_24GHZ = 1 << 8
 CAP_BLE = 1 << 9
+CAP_UPDATE = 1 << 10
 SCREEN_ON = 1 << 2
 NAK_NAMES = {1: "unknown type", 2: "bad length", 3: "invalid parameter", 4: "no free slot",
              5: "no cache space", 6: "busy"}
@@ -265,9 +267,31 @@ class Radio:
         """Sub-GHz channel; 0 switches the radio off. 2.4 GHz channel and power stay unchanged."""
         self.request(SET_CONFIG, struct.pack("<BBbBBB", 0xFF, channel, 0x7F, flags, 0, 0xFF))
 
-    def set_channel_24(self, channel: int, flags: int = LOCKED) -> None:
-        """2.4 GHz channel; 0 switches that part off."""
-        self.request(SET_CONFIG, struct.pack("<BBbBBB", channel, 0xFF, 0x7F, flags, 0, 0xFF))
+    def tune(self, channel_24: int | None, subghz: int | None, flags: int = LOCKED) -> None:
+        """Both channels at once; 0 is off, None leaves one as it is."""
+        both = (0xFF if channel is None else channel for channel in (channel_24, subghz))
+        self.request(SET_CONFIG, struct.pack("<BBbBBB", *both, 0x7F, flags, 0, 0xFF))
+
+    def firmware(self) -> tuple[str, bool]:
+        """-> such as "41-usb" (number and kind of board), and whether it is new and waits for keep_firmware()."""
+        reply = self.request(FW_INFO)[1]
+        return reply[1:33].split(b"\0")[0].decode("ascii", "replace"), bool(reply[0])
+
+    def send_firmware(self, image: bytes, progress=lambda part: None) -> None:
+        """The radio checks it and restarts with it. One piece at a time, as writing its flash stops all else."""
+        usual, self.reply_timeout = self.reply_timeout, 3
+        try:
+            self.request(FW_BEGIN, struct.pack("<I", len(image)))
+            for at in range(0, len(image), CHUNK_MAX):
+                self.request(FW_DATA, struct.pack("<I", at) + image[at:at + CHUNK_MAX])
+                progress(at / len(image))
+            self.request(FW_END)
+        finally:
+            self.reply_timeout = usual
+
+    def keep_firmware(self) -> None:
+        """It works. Without this the radio goes back to the version before."""
+        self.request(FW_KEEP)
 
     def screen_address(self) -> int:
         """Where the radio's own screen is on I2C, or 0 if it has none."""

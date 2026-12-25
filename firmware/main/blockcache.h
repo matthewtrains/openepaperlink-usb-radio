@@ -13,6 +13,7 @@
 #define CACHE_BAD_CHUNK (-2)  // chunk outside its block, or conflicting with what is cached
 
 void cacheInit(void);  // after all other allocations: takes the free heap minus a reserve
+bool cacheRelease(size_t bytesFree);  // gives slots back until so much heap is free; false: one is in use now
 uint16_t cacheKb(void);
 uint16_t cacheUsedKb(void);
 

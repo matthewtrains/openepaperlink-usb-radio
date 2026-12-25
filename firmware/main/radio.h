@@ -1,7 +1,7 @@
 #pragma once
 
 // The radio that talks to the tags: radio.c is the CC1101 (sub-GHz) on an ESP32-S3, radio24.c the
-// ESP32-C6's own 802.15.4 (2.4 GHz).
+// ESP32-C6's own 802.15.4 (2.4 GHz), and a CC1101 if it has one.
 
 #include <stdbool.h>
 #include <stdint.h>

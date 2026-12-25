@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "blockcache.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -21,6 +22,7 @@ static const char *TAG = "BLE";
 #define EVENTS 16
 #define MTU 255
 #define CCCD 0x2902
+#define HEAP_NEEDED (140 * 1024)  // for the controller, the host and what was free before
 
 // The Bluetooth task puts events here and the main loop passes them on: v2link.c belongs to that loop
 struct bleEvent {
@@ -31,6 +33,7 @@ struct bleEvent {
 static QueueHandle_t events;
 
 static enum { IDLE, CONNECTING, CONNECTED } link = IDLE;
+static enum { NOT_STARTED, STARTED, FAILED } stack = NOT_STARTED;
 static volatile bool ready = false;    // the Bluetooth stack has started
 static volatile bool usable = false;   // connected, and everything the computer asked for was found
 static bool scanning = false;          // what the computer wants
@@ -272,6 +275,8 @@ static void refuse(struct v2Reply *reply, uint8_t code) {
     reply->data[0] = code;
 }
 
+static bool start(void);
+
 bool bleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply *reply) {
     switch (type) {
         case V2_BLE_SCAN: {
@@ -280,6 +285,8 @@ bool bleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply
                 refuse(reply, V2_NAK_BAD_LENGTH);
             } else if (s->on && (s->intervalMs < 10 || s->intervalMs > 10000 || !s->windowMs || s->windowMs > s->intervalMs)) {
                 refuse(reply, V2_NAK_INVALID_PARAM);
+            } else if (s->on && !start()) {
+                refuse(reply, stack == FAILED ? V2_NAK_INVALID_PARAM : V2_NAK_BUSY);
             } else {
                 if (ready && ble_gap_disc_active()) ble_gap_disc_cancel();  // blePoll() starts it with the new times
                 scanConfig = *s;
@@ -318,6 +325,7 @@ bool bleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply
 }
 
 void blePoll(bool linked) {
+    if (stack != STARTED) return;
     if (!linked) {  // nobody is listening
         scanning = false;
         if (ready && ble_gap_disc_active()) ble_gap_disc_cancel();
@@ -345,17 +353,23 @@ static void hostTask(void *arg) {
     nimble_port_freertos_deinit();
 }
 
-void bleInit(void) {
+// Takes the memory from the picture cache; those blocks are asked for again
+static bool start(void) {
+    if (stack != NOT_STARTED) return stack == STARTED;
+    if (!cacheRelease(HEAP_NEEDED)) return false;  // a block is being sent, so not just now
+    stack = FAILED;
     events = xQueueCreate(EVENTS, sizeof(struct bleEvent));
-    configASSERT(events);
+    if (!events) return false;
     // The radio's calibration is kept there. Without it Bluetooth still works, it only starts slower.
     if (nvs_flash_init() != ESP_OK) ESP_LOGW(TAG, "no stored calibration");
     if (nimble_port_init() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth did not start");
-        return;
+        return false;
     }
     ble_hs_cfg.sync_cb = onSync;
     ble_hs_cfg.reset_cb = onReset;
     ble_att_set_preferred_mtu(MTU);
     nimble_port_freertos_init(hostTask);
+    stack = STARTED;
+    return true;
 }

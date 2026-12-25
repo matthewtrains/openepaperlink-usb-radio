@@ -46,6 +46,15 @@ void cacheInit(void) {
     ESP_LOGW(TAG, "%d blocks, %lu bytes heap left", slotCount, (unsigned long) heap_caps_get_free_size(MALLOC_CAP_8BIT));
 }
 
+bool cacheRelease(size_t bytesFree) {
+    while (slotCount > 1 && heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < bytesFree) {
+        if (slotCount - 1 == pinned) return false;
+        slots[slotCount - 1].used = false;
+        free(slots[--slotCount].buf);
+    }
+    return true;
+}
+
 uint16_t cacheKb(void) { return slotCount * (BLOCK_DATA_SIZE / 1024); }
 
 uint16_t cacheUsedKb(void) {

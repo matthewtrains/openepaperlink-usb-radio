@@ -1,6 +1,6 @@
 {
   "name": "OpenEPaperLink USB radio",
-  "version": "2026-12-24",
+  "version": "41",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 0,
   "builds": [

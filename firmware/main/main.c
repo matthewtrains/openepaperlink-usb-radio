@@ -13,6 +13,7 @@
 #include "radio.h"
 #include "sdkconfig.h"
 #include "second_uart.h"
+#include "update.h"
 #include "utils.h"
 #include <math.h>
 #include <stdarg.h>
@@ -22,10 +23,9 @@
 #include "logging.h"
 #include "v2link.h"
 #include "blockcache.h"
-#ifdef CONFIG_OEPL_24GHZ_SUPPORT
 #include "ble.h"
-#else
 #include "SubGigRadio.h"
+#ifndef CONFIG_OEPL_24GHZ_SUPPORT
 #include "screen.h"
 #endif
 
@@ -75,15 +75,8 @@ struct pendingData pendingDataArr[MAX_PENDING_MACS];
 // kbit/s as before and 38.4 kbit/s, which is the rate an AX5043
 // receiver in an AX8052F143 can actually demodulate.
 // 0x0026: an optional screen on the USB radio (screen.h).
-//
-// build_radio.ps1 reads this number and writes it into the manifests of
-// all four published images, so it is the single place to raise.
-// 0x0027: only the ESP32-C6 build so far, with 2.4 GHz and Bluetooth instead of sub-GHz and the screen.
-#ifdef CONFIG_OEPL_24GHZ_SUPPORT
-uint16_t version = 0x0027;
-#else
-uint16_t version = 0x0026;
-#endif
+// Later numbers are in firmware/CMakeLists.txt.
+uint16_t version;
 
 #define RAW_PKT_PADDING 2
 
@@ -319,9 +312,9 @@ void countSlots() {
 
 // capabilities, for CAP> and HELLO_REPLY
 static uint16_t radioCaps() {
-    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST;
+    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_UPDATE | V2_CAP_BLE;
 #ifdef CONFIG_OEPL_24GHZ_SUPPORT
-    caps |= V2_CAP_24GHZ | V2_CAP_BLE;
+    caps |= V2_CAP_24GHZ;
 #else
     caps |= V2_CAP_SCREEN;
 #endif
@@ -629,9 +622,8 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
         }
 #endif
         default:
-#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+            if (updateRequest(type, payload, len, reply)) break;
             if (bleRequest(type, payload, len, reply)) break;
-#endif
             nak(reply, V2_NAK_UNKNOWN_TYPE);
             break;
     }
@@ -969,6 +961,7 @@ void sendPong(void *buf) {
 }
 
 void app_main(void) {
+    version = updateVersion();
     radioWakeTask = xTaskGetCurrentTaskHandle();
     init_second_uart();
 
@@ -987,9 +980,7 @@ void app_main(void) {
        ESP_LOGI(TAG,"CC1101 detected.");
     }
 #endif
-#ifdef CONFIG_OEPL_24GHZ_SUPPORT
-    bleInit();
-#else
+#ifndef CONFIG_OEPL_24GHZ_SUPPORT
     screenInit();
 #endif
     cacheInit();  // last: takes what is left of the heap
@@ -1090,11 +1081,11 @@ void app_main(void) {
                 uartFlushInput();
             }
 
-#ifdef CONFIG_OEPL_24GHZ_SUPPORT
             blePoll(v2Active());
-#else
+#ifndef CONFIG_OEPL_24GHZ_SUPPORT
             screenLink(v2Active());
 #endif
+            updatePoll();
 
             if (blockStartTimer) {
                 int32_t late = (int32_t)(getMillis() - blockStartTimer);

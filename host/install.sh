@@ -50,9 +50,32 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 U
+# After an update of the radio's firmware a container may have lost the radio, which has a new USB number then.
+# The server asks for a restart in that case, and only a container is restarted
+cat > /etc/systemd/system/oepl-restart.path <<'U'
+[Unit]
+Description=Restarts this container when the OpenEPaperLink server asks for it
+ConditionVirtualization=container
+
+[Path]
+PathChanged=/var/lib/oepl/restart-container
+
+[Install]
+WantedBy=multi-user.target
+U
+cat > /etc/systemd/system/oepl-restart.service <<'U'
+[Unit]
+Description=Restart of this container
+ConditionVirtualization=container
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block reboot
+U
 systemctl daemon-reload
-systemctl enable oepl-usb.service oepl-server.service
+systemctl enable oepl-usb.service oepl-server.service oepl-restart.path
 systemctl restart oepl-usb.service
 systemctl restart oepl-server.service
+systemctl restart oepl-restart.path
 sleep 4
 systemctl is-active --quiet oepl-server.service && echo SERVER READY || { journalctl -u oepl-server -n 20 --no-pager; echo SERVER FAILED; }

@@ -25,13 +25,18 @@ bool CC1101_QuickCheck(void);
 
 #define wait_Miso(level) CC1101_WaitMISO(__FUNCTION__,__LINE__,level)
 
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+// Pins the ESP32-C6 needs itself: USB (12, 13), flash (24-30), the boot straps and UART0
+#define PIN_OK(n) ((n) <= 23 && (n) != 8 && (n) != 9 && (n) != 12 && (n) != 13 && (n) != 15 && (n) != 16 && (n) != 17)
+#else
 // Pins the ESP32-S3-N16R8 needs itself: USB (19, 20), flash and octal PSRAM (26-37; 35-37 are the
 // ones that boards still bring out), the boot straps and UART0
 #define PIN_OK(n) ((n) != 19 && (n) != 20 && !((n) >= 22 && (n) <= 37) && (n) != 0 && (n) != 3 && \
                    (n) != 45 && (n) != 46 && (n) != 43 && (n) != 44)
+#endif
 _Static_assert(PIN_OK(CONFIG_SCK_GPIO) && PIN_OK(CONFIG_MOSI_GPIO) && PIN_OK(CONFIG_MISO_GPIO) &&
                PIN_OK(CONFIG_CSN_GPIO) && PIN_OK(CONFIG_GDO0_GPIO) && PIN_OK(CONFIG_GDO2_GPIO),
-               "a CC1101 pin is one the ESP32-S3-N16R8 uses itself");
+               "a CC1101 pin is one the ESP32 uses itself");
 
 // SPI Stuff
 #if CONFIG_SPI2_HOST

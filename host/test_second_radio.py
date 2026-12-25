@@ -8,6 +8,7 @@ import struct
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
@@ -120,8 +121,10 @@ class FakeC6(FakeSite):
     """An ESP32-C6: 2.4 GHz tags as FakeSite has them, and Bluetooth ones."""
     hw = {v2.parse_mac(D): 0x36}
 
-    def __init__(self, tags=(D,), ble=(), unreachable=False):
-        super().__init__(tags, caps=0x4B | v2.CAP_24GHZ | v2.CAP_BLE)
+    subghz = 0
+
+    def __init__(self, tags=(D,), ble=(), unreachable=False, cc1101=False):
+        super().__init__(tags, caps=0x4B | v2.CAP_24GHZ | v2.CAP_BLE | (v2.CAP_SUBGHZ if cc1101 else 0))
         self.ble, self.unreachable, self.link, self.scan, self.next_adv = ble, unreachable, None, 0, 0
         self.asked_for = []
 
@@ -133,7 +136,8 @@ class FakeC6(FakeSite):
 
     def handle(self, ftype, seq, flags, payload):
         if ftype == v2.SET_CONFIG:
-            assert payload[1] == 0xFF
+            assert (payload[1] == 0xFF) == (not self.caps & v2.CAP_SUBGHZ)
+            self.subghz = 0 if payload[1] == 0xFF else payload[1]
             payload = payload[:1] + payload[:1] + payload[2:]
         if not 0x30 <= ftype <= 0x33 or flags & v2.FLAG_RESPONSE:
             return super().handle(ftype, seq, flags, payload)
@@ -142,6 +146,15 @@ class FakeC6(FakeSite):
             self._ack(seq)
         else:
             self.out += self.last_reply
+
+    def _checkin(self, mac):
+        if mac in self.hw:
+            return super()._checkin(mac)
+        if self.subghz:  # the CC1101 heard this one
+            before = len(self.events)
+            super()._checkin(mac)
+            kind, data = self.events[before]
+            self.events[before] = kind, data[:14] + b"\x01" + data[15:]
 
     def _ble(self, ftype, payload):
         if ftype == v2.BLE_SCAN:
@@ -179,17 +192,95 @@ class FakeC6(FakeSite):
         super().step()
 
 
+class FakeS3(FakeC6):
+    """An ESP32-S3 whose firmware can do Bluetooth and updates."""
+    hw = {}
+
+    def __init__(self, tags=(A,), ble=(), firmware="41-usb", works=True, dies_with_bluetooth=False):
+        super().__init__(tags, ble)
+        self.caps = 0x4F | v2.CAP_BLE | v2.CAP_UPDATE
+        self.firmware, self.works, self.dies_with_bluetooth = firmware, works, dies_with_bluetooth
+        self.trial, self.kept_new, self.image, self.size, self.scans = False, False, b"", 0, 0
+
+    def write(self, data):
+        FakeSite.write(self, data)
+
+    def step(self):
+        super().step()
+
+    def handle(self, ftype, seq, flags, payload):
+        if ftype == v2.SET_CONFIG:
+            assert payload[0] == 0xFF
+            self.subghz = payload[1]
+            return FakeSite.handle(self, ftype, seq, flags, payload)
+        if ftype == v2.BLE_SCAN and payload[0] and self.dies_with_bluetooth:
+            self.scans += 1
+            self.scan = 1
+            self._ack(seq)
+            self.next_death = time.monotonic() + 0.05
+            return
+        if not v2.FW_INFO <= ftype <= v2.FW_KEEP or flags & v2.FLAG_RESPONSE:
+            return super().handle(ftype, seq, flags, payload)
+        if seq == self.last_seq:
+            self.out += self.last_reply
+            return
+        reply, kind = b"", v2.ACK
+        if ftype == v2.FW_INFO:
+            reply = bytes([self.trial]) + self.firmware.encode().ljust(32, b"\0")
+        elif ftype == v2.FW_BEGIN:
+            assert not self.channel and not self.scan  # nothing else goes on
+            self.size, self.image = struct.unpack("<I", payload)[0], b""
+        elif ftype == v2.FW_DATA:
+            assert struct.unpack_from("<I", payload)[0] == len(self.image)
+            self.image += payload[4:]
+        elif ftype == v2.FW_END:
+            assert len(self.image) == self.size
+            if self.works is None:
+                kind, reply = v2.NAK, b"\3"
+            else:
+                self.reboot = True
+        else:
+            self.trial, self.kept_new = False, True
+        self.last_seq, self.last_reply = seq, v2.build_frame(kind, seq, v2.FLAG_RESPONSE, reply)
+        self.out += self.last_reply
+
+    next_death, reboot = 0, False
+
+    def read(self, n):
+        if self.next_death and time.monotonic() > self.next_death:
+            self.next_death = 0
+            raise OSError("it crashed")
+        return super().read(n)
+
+    def restart(self):
+        self.v2, self.last_seq = False, None
+        if self.reboot and self.works:
+            self.firmware, self.trial = self.image[48:80].split(b"\0")[0].decode(), True
+        self.reboot = False
+
+
 class SecondRadio(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.store = store_module.Store(self.folder.name)
         self.services = []
 
-    def start(self, second, bluetooth=True, new_tags=0):
-        self.store.config["lock"] = new_tags
-        self.s3, self.c6 = FakeSite(tags=(A,)), second
-        main = radioservice.RadioService(self.store, lambda: self.s3, 203, retry_s=0.05)
-        other = radioservice.RadioService(self.store, lambda: self.c6, 25, retry_s=0.05, kind=tagimage.GHZ24,
+    def start(self, second, bluetooth=True, new_tags=0, main=None):
+        self.store.config.update(lock=new_tags, ble=int(bluetooth))
+        self.s3, self.c6 = main or FakeSite(tags=(A,)), second
+
+        def plug(radio):
+            def connect():
+                if radio is False:
+                    raise OSError("not there")
+                if isinstance(radio, FakeS3):
+                    radio.restart()
+                radio.v2 = False
+                radio.last_seq = None
+                return radio
+            return connect
+        main = radioservice.RadioService(self.store, plug(self.s3 if main is not False else False), 203, retry_s=0.05, bluetooth=bluetooth)
+        other = radioservice.RadioService(self.store, plug(self.c6), 25, retry_s=0.05, kind=tagimage.GHZ24,
                                           bluetooth=bluetooth, main=main)
         self.services = [main, other]
         for service in self.services:
@@ -296,11 +387,93 @@ class SecondRadio(unittest.IsolatedAsyncioTestCase):
             config = await (await http.get("/get_ap_config")).json(content_type=None)
             self.assertEqual((config["channel"], config["ble"], config["subghzchannel"]), (25, 1, 203))
             info = await (await http.get("/sysinfo")).json()
-            self.assertEqual(info["radio2"], {"found": True, "connected": True, "error": ""})
+            self.assertEqual(info["radio2"], {"found": True, "connected": True, "error": "", "subghz": False})
+            self.assertEqual(info["bluetooth"], {"found": True, "note": ""})
             self.assertEqual((await http.post("/save_apcfg", data={"channel": "27"})).status, 400)
             self.assertEqual((await http.post("/save_apcfg", data={"channel": "15", "ble": "0"})).status, 200)
             await self.until(lambda: self.c6.channel == 15 and not self.c6.scan)
             self.assertEqual((self.store.config["channel"], self.store.config["ble"], self.s3.channel), (15, 0, 203))
+
+    async def test_c6_alone_serves_everything(self):
+        tag = OeplTag()
+        self.start(FakeC6(tags=(A, D), ble=(tag,), cc1101=True), main=False)
+        await self.until(lambda: {A, D, tag.mac} <= set(self.store.tags))
+        wanted = {mac: self.send(mac) for mac in (A, D, tag.mac)}
+        await self.until(lambda: not any(self.store.record(m)["pending"] for m in wanted))
+        self.assertEqual({(m, k, d) for m, k, d in self.c6.got}, {(m, *wanted[m]) for m in (A, D)})
+        self.assertEqual(tag.got, wanted[tag.mac])
+        self.assertEqual((self.c6.channel, self.c6.subghz), (25, 203))
+        self.assertEqual((self.store.tags[A]["via"], self.store.tags[D]["via"]), ("subghz", "24ghz"))
+        self.services[0].set_channel(100)  # its setting counts for the C6 too
+        await self.until(lambda: self.c6.subghz == 100)
+
+    async def test_s3_goes_before_the_c6(self):
+        tag = OeplTag()
+        self.start(FakeC6(tags=(A, D), ble=(tag,), cc1101=True), main=FakeS3(ble=(tag,)))
+        await self.until(lambda: all(s.state["connected"] for s in self.services) and self.s3.scan)
+        await self.until(lambda: self.c6.subghz == 0 and not self.c6.scan and self.c6.channel == 25)
+        wanted = self.send(A) if A in self.store.tags else None
+        await self.until(lambda: tag.mac in self.store.tags)
+        picture_ = self.send(tag.mac)
+        await self.until(lambda: not self.store.record(tag.mac)["pending"])
+        self.assertEqual((tag.got, self.s3.asked_for[0]), (picture_, tag.mac))
+        self.assertEqual(self.s3.subghz, 203)
+        self.assertTrue(wanted is None or self.store.tags[A]["via"] == "subghz")
+
+    async def test_bluetooth_that_crashes_the_radio_is_switched_off(self):
+        self.start(FakeC6(), main=FakeS3(dies_with_bluetooth=True))
+        await self.until(lambda: self.s3.scans == 3 and not self.services[0].bluetooth)
+        await self.until(lambda: self.services[0].state["connected"] and self.s3.subghz == 203)
+        await asyncio.sleep(0.4)
+        self.assertEqual((self.s3.scans, self.store.config["ble"]), (3, 0))
+        self.assertIn("by itself", self.services[0].bluetooth_note)
+
+    async def update(self, **kwargs):
+        with mock.patch.multiple(radioservice, KEEP_AFTER_S=0.2, LOST_S=kwargs.pop("lost", 5)):
+            self.start(FakeC6(tags=()), main=FakeS3(firmware="40-usb", **kwargs))
+            async with TestClient(TestServer(server.Server(self.store, *self.services).app())) as http:
+                async def state():
+                    return (await (await http.get("/radio_firmware")).json())[0]
+                await self.until(lambda: self.services[0].state["connected"])
+                before = await state()
+                self.assertEqual((before["version"], before["by_hand"], before["updating"]), (40, False, False))
+                self.assertEqual((await http.post("/radio_update", data={"key": "other"})).status, 400)
+                r = await http.post("/radio_update", data={"key": "main"})
+                self.assertEqual((r.status, await r.text()), (200, "OK, updating"))
+                await self.until(lambda: self.services[0].update_note)
+                return await state()
+
+    async def test_update(self):
+        after = await self.update()
+        self.assertIn("Updated", after["note"])
+        self.assertGreaterEqual(after["newest"], 41)
+        self.assertEqual(after["version"], after["newest"])
+        self.assertEqual((self.s3.firmware, self.s3.kept_new, after["updating"]), (f"{after['newest']}-usb", True, False))
+        self.assertEqual(self.s3.image, (server.WWW / "firmware" / "usb.bin").read_bytes())
+        await self.until(lambda: self.s3.subghz == 203)
+        self.assertFalse((self.store.folder / "restart-container").exists())
+
+    async def test_update_that_does_not_work(self):
+        after = await self.update(works=False)
+        self.assertIn("went back", after["note"])
+        self.assertEqual((self.s3.firmware, after["updating"]), ("40-usb", False))
+
+    async def test_update_that_is_refused(self):
+        after = await self.update(works=None)
+        self.assertIn("did not take", after["note"])
+        await self.until(lambda: self.s3.subghz == 203)  # goes on as before
+
+    async def test_radio_lost_after_an_update(self):
+        with mock.patch.object(FakeS3, "write", autospec=True, side_effect=lambda s, d: self.gone(s, d)):
+            after = await self.update(lost=0.5)
+        self.assertIn("did not come back", after["note"])
+        self.assertTrue((self.store.folder / "restart-container").exists())
+
+    @staticmethod
+    def gone(site, data):
+        if site.trial:
+            raise OSError("no such device")
+        FakeSite.write(site, data)
 
     async def test_wrong_radio_is_refused(self):
         self.start(FakeSite(tags=()))

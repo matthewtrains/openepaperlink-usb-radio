@@ -84,7 +84,7 @@ class Firmware(unittest.TestCase):
     def test_reports_missing_module(self):
         self.assertEqual(self.radio.wiring, 0)
         self.assertFalse(self.radio.caps & v2.CAP_SUBGHZ)
-        self.assertEqual(self.radio.fw_version, 0x26)
+        self.assertEqual(self.radio.fw_version, 41)
 
     def test_refuses_unknown_channel(self):
         for channel in (99, 106, 150, 206):
@@ -134,6 +134,12 @@ class Firmware(unittest.TestCase):
                     out.append(b"".join(bytes.fromhex(ask(f"m{names[name] + i:x},100")) for i in range(0, what, 256)))
             ask("D")
         return out
+
+    def test_new_tags_setting(self):
+        """The computer's choice arrives; a build option once kept every new tag out."""
+        for flags in (0, v2.LEARNING, v2.LOCKED):
+            self.radio.set_channel(0, flags)
+            self.assertEqual(self.memory(("lockMode", 256))[0][0], flags >> 1)
 
     def test_y_screen(self):
         """What the screen would show, as the emulator has none."""
@@ -195,7 +201,7 @@ class Firmware(unittest.TestCase):
         time.sleep(5.5)  # the firmware leaves protocol v2 after 5 s without a word
         again = v2.Radio(self.port, reply_timeout=0.5)
         again.connect(timeout=15)
-        self.assertEqual(again.fw_version, 0x26)
+        self.assertEqual(again.fw_version, 41)
 
 
 if __name__ == "__main__":

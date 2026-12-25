@@ -44,4 +44,8 @@ try {
 $out = "$project\firmware-bin"
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item "$work\build\$name" $out -Force
+# Without the start of the flash, for updates over the cable. In www, as servers up to 1.6.0 only fetch files from there
+$own = "$project\host\www\firmware"
+New-Item -ItemType Directory -Force $own | Out-Null
+Copy-Item "$work\build\oepl_usb_radio.bin" "$own\$Link.bin" -Force
 Write-Output "BUILD OK: $out\$name"
