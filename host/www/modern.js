@@ -467,7 +467,7 @@ document.addEventListener("keydown", e => {
 
 function composer(mac) {
 	const t = tags.get(mac), W = t.width, H = t.height, k = Math.min(W / 296, H / 128);  // sizes below are for 296 x 128
-	const accent = t.accent === "yellow" ? "#ff0" : "#f00";
+	const accent = { yellow: "#ff0", red: "#f00" }[t.accent] || "#000";
 	const canvas = h("canvas", { width: W, height: H, "aria-label": "Preview of the picture to send" });
 	const c = canvas.getContext("2d");
 	const ink = h("canvas", { width: W, height: H }), pen = ink.getContext("2d");
@@ -558,7 +558,7 @@ function composer(mac) {
 			h("button", { type: "button", onclick: () => file.click() }, "Choose a picture"), file,
 			h("div", { style: "width:150px" }, h("label", { for: "pen", style: "font-size:14px" }, "Draw with"), (() => {
 				const s = h("select", { id: "pen", onchange: () => { color = s.value; canvas.classList.toggle("pen", !!color); } },
-					[["", "Nothing"], ["#000", "Black"], [accent, t.accent === "yellow" ? "Yellow" : "Red"], ["#fff", "White"]].map(([v, t]) => h("option", { value: v }, t)));
+					[["", "Nothing"], ["#000", "Black"], accent !== "#000" && [accent, t.accent === "yellow" ? "Yellow" : "Red"], ["#fff", "White"]].filter(Boolean).map(([v, t]) => h("option", { value: v }, t)));
 				return s;
 			})()), h("button", { type: "button", onclick: clear }, "Start over")));
 }
@@ -1032,6 +1032,21 @@ function settings() {
 		getJson("sysinfo").then(i => { state.textContent = missing[i.screen] || ""; state.hidden = !state.textContent; }).catch(() => {});
 		return [h("h2", {}, "Screen"), h("div", { class: "ruled" }, head, more)];
 	};
+	// only there once an ESP32-C6 has been connected
+	const secondRadio = () => {
+		const state = h("p", { role: "status" });
+		const box = h("div", { hidden: true }, h("h2", {}, "2.4 GHz and Bluetooth (untested)"),
+			h("p", { class: "soft" }, "This part has never been tried with real tags. If you use it, please report how it goes."),
+			h("div", { class: "ruled" }, state,
+				row("channel", "2.4 GHz channel", "Tags search for it by themselves", [[0, "Off"], ...[11, 15, 20, 25, 26].map(c => [c, c])]),
+				row("ble", "Bluetooth tags", "Both share one antenna, so 2.4 GHz tags miss a little while this is on", yes)));
+		getJson("sysinfo").then(i => {
+			box.hidden = !i.radio2?.found;
+			state.className = i.radio2?.connected ? "soft" : "bad";
+			state.textContent = i.radio2?.connected ? "The radio is online." : i.radio2?.error || "";
+		}).catch(() => {});
+		return box;
+	};
 	return h("section", { class: "settings" }, h("h1", {}, "Settings"),
 		h("form", { onsubmit: save }, h("div", { class: "list", style: "margin-top:20px" },
 			row("alias", "Server name"),
@@ -1044,7 +1059,7 @@ function settings() {
 			h("details", {}, h("summary", {}, "Settings this server only stores"),
 				h("p", { class: "soft" }, "They are kept for programs that read them, such as Home Assistant. They change nothing on your tags, because the pictures come from elsewhere."),
 				row("language", "Content language", "", LANGUAGES), row("showtimestamp", "Time on pictures", "", yes))),
-			screenSection(),
+			secondRadio(), screenSection(),
 			h("div", { style: "margin-top:16px" }, h("button", { class: "main" }, "Save settings"))),
 		h("h2", {}, "Tag list and server"),
 		h("div", { class: "ruled" },
@@ -1062,7 +1077,7 @@ function settings() {
 			})),
 		updateSection(),
 		h("details", { style: "margin-top:26px" }, h("summary", {}, "What only an ESP32 access point has"),
-			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: 2.4 GHz channel, Bluetooth, data rate, status light, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
+			h("p", { class: "soft" }, "The USB radio has no such parts, so this server has no setting for them: data rate, status light, tag sleep and quiet hours, nightly restart, Wi-Fi setup and power, access point discovery, firmware updates, the tag flasher and the file browser. New tags are always locked out until you add them.")),
 		h("p", { style: "margin-top:26px" }, h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink", rel: "noreferrer" }, "OpenEPaperLink on GitHub"), " and ", h("a", { href: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", rel: "noreferrer" }, "the wiki")));
 }
 

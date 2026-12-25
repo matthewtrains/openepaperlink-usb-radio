@@ -1,5 +1,6 @@
 // Ported to ESP32-C6 By ATC1441(ATCnetz.de) for OpenEPaperLink at ~08.2023
-// Changed for the ESP32-S3: sub-GHz only, USB link to a computer, answers only allowed tags
+// Changed for a USB link to a computer. An ESP32-S3 answers sub-GHz tags through a CC1101. An ESP32-C6
+// answers 2.4 GHz tags and carries Bluetooth for the computer (untested on real tags).
 
 #include "esp_err.h"
 #include "esp_log.h"
@@ -19,15 +20,23 @@
 #include <stdint.h>
 #include <string.h>
 #include "logging.h"
-#include "SubGigRadio.h"
 #include "v2link.h"
 #include "blockcache.h"
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+#include "ble.h"
+#else
+#include "SubGigRadio.h"
 #include "screen.h"
+#endif
 
 
 static const char *TAG = "MAIN";
 
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+const uint8_t channelList[5] = {11, 15, 20, 25, 26};  // the C6 has no channel 27
+#else
 const uint8_t channelList[6] = {11, 15, 20, 25, 26, 27};
+#endif
 
 #if CONFIG_OEPL_VERBOSE_DEBUG
 const struct {
@@ -69,7 +78,12 @@ struct pendingData pendingDataArr[MAX_PENDING_MACS];
 //
 // build_radio.ps1 reads this number and writes it into the manifests of
 // all four published images, so it is the single place to raise.
+// 0x0027: only the ESP32-C6 build so far, with 2.4 GHz and Bluetooth instead of sub-GHz and the screen.
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+uint16_t version = 0x0027;
+#else
 uint16_t version = 0x0026;
+#endif
 
 #define RAW_PKT_PADDING 2
 
@@ -121,7 +135,11 @@ static int16_t burstLateMs = 0;
 #define NO_SUBGHZ_CHANNEL  255
 uint8_t curSubGhzChannel;
 uint8_t curSubGhzSpeed = V2_SUBGHZ_SPEED_250K;
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+uint8_t curChannel = 0;  // off until the computer chooses one
+#else
 uint8_t curChannel = 25;
+#endif
 uint8_t curPower   = 10;
 
 uint8_t curPendingData = 0;
@@ -301,7 +319,12 @@ void countSlots() {
 
 // capabilities, for CAP> and HELLO_REPLY
 static uint16_t radioCaps() {
-    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_SCREEN;
+    uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST;
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+    caps |= V2_CAP_24GHZ | V2_CAP_BLE;
+#else
+    caps |= V2_CAP_SCREEN;
+#endif
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     if (curSubGhzChannel != NO_SUBGHZ_CHANNEL) caps |= V2_CAP_SUBGHZ;
 #endif
@@ -331,7 +354,11 @@ void espNotifyAPInfo() {
     pr("PEN>%02X", curPendingData);
     pr("NOP>%02X", curNoUpdate);
     pr("CAP>%04X", radioCaps());
+#ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     pr("DIA>%02X%02X", gSubGigWiring, gSubGigChipVersion);
+#else
+    pr("DIA>0000");
+#endif
 }
 
 bool isSame(uint8_t *in1, char *in2, int len) {
@@ -423,7 +450,11 @@ static void fillHelloReply(struct v2Reply *reply) {
 
 static void setConfig(const struct v2SetConfig *sc, size_t len, struct v2Reply *reply) {
     if (sc->channel != V2_CFG_UNCHANGED_U8) {
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+        bool valid = sc->channel == 0;  // off
+#else
         bool valid = false;
+#endif
         for (uint8_t c = 0; c < sizeof(channelList); c++) {
             if (channelList[c] == sc->channel) valid = true;
         }
@@ -459,6 +490,12 @@ static void setConfig(const struct v2SetConfig *sc, size_t len, struct v2Reply *
         SubGig_radioSetChannel(sc->subghzChannel);
     }
 #endif
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+    if (sc->channel != V2_CFG_UNCHANGED_U8 && sc->channel != curChannel) {
+        curChannel = sc->channel;
+        radioSetChannel(curChannel);
+    }
+#endif
     if (sc->txPowerDbm != V2_CFG_UNCHANGED_POWER) {
         curPower = (uint8_t) sc->txPowerDbm;  // reported only, as on the C6
     }
@@ -467,7 +504,7 @@ static void setConfig(const struct v2SetConfig *sc, size_t len, struct v2Reply *
 #else
     lockMode = (sc->flags & V2_CFG_LOCK_MASK) >> V2_CFG_LOCK_SHIFT;
 #endif
-    ESP_LOGI(TAG, "Set channel: %d power: %d lock: %d (%d tags allowed) subghz: %d @ %s", curChannel, curPower, lockMode, allowedCount, curSubGhzChannel, curSubGhzSpeed == V2_SUBGHZ_SPEED_250K ? "250k" : "38k");
+    ESP_LOGI(TAG, "2.4 GHz channel %d, sub-GHz %d, power %d, lock %d (%d tags allowed)", curChannel, curSubGhzChannel, curPower, lockMode, allowedCount);
 }
 
 static void setPending(const struct v2SetPending *sp, struct v2Reply *reply) {
@@ -564,6 +601,7 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
                 }
             }
             break;
+#ifndef CONFIG_OEPL_24GHZ_SUPPORT
         case V2_SCREEN_DATA: {
             const struct v2ScreenData *d = (const struct v2ScreenData *) payload;
             if (len <= sizeof(*d)) nak(reply, V2_NAK_BAD_LENGTH);
@@ -589,7 +627,11 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
             }
             break;
         }
+#endif
         default:
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+            if (bleRequest(type, payload, len, reply)) break;
+#endif
             nak(reply, V2_NAK_UNKNOWN_TYPE);
             break;
     }
@@ -945,7 +987,11 @@ void app_main(void) {
        ESP_LOGI(TAG,"CC1101 detected.");
     }
 #endif
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+    bleInit();
+#else
     screenInit();
+#endif
     cacheInit();  // last: takes what is left of the heap
 
     pr("RES>");
@@ -1044,7 +1090,11 @@ void app_main(void) {
                 uartFlushInput();
             }
 
+#ifdef CONFIG_OEPL_24GHZ_SUPPORT
+            blePoll(v2Active());
+#else
             screenLink(v2Active());
+#endif
 
             if (blockStartTimer) {
                 int32_t late = (int32_t)(getMillis() - blockStartTimer);

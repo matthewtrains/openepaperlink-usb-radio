@@ -18,7 +18,11 @@ menu "OEPL USB radio"
 
   config OEPL_SUBGIG_SUPPORT
     bool
-    default y
+    default y if !IDF_TARGET_ESP32C6
+
+  config OEPL_24GHZ_SUPPORT
+    bool
+    default y if IDF_TARGET_ESP32C6
 
   config OEPL_DEBUG_PRINT
     bool "Debug logging on the console UART"
@@ -30,6 +34,7 @@ menu "OEPL USB radio"
     default n
 
   menu "CC1101 wiring"
+    depends on OEPL_SUBGIG_SUPPORT
     config SCK_GPIO
       int "SCK"
       range 0 48
@@ -57,6 +62,7 @@ menu "OEPL USB radio"
   endmenu
 
   menu "Screen wiring (optional SSD1306)"
+    depends on OEPL_SUBGIG_SUPPORT
     config SCREEN_SDA_GPIO
       int "SDA"
       range 0 48
@@ -69,6 +75,6 @@ menu "OEPL USB radio"
 
   config SPI2_HOST
     bool
-    default y
+    default y if OEPL_SUBGIG_SUPPORT
 
 endmenu

@@ -22,11 +22,11 @@ def log(text: str) -> None:
     print(f"{time.strftime('%H:%M:%S')}  {text}", flush=True)
 
 
-def open_port(name: str):
+def open_port(name: str, kind: str = "subghz", ask_strangers: bool = True):
     if name == "usb":
         import usbport
 
-        return usbport.UsbPort()
+        return usbport.UsbPort(kind, ask_strangers)
     import serial
 
     port = serial.Serial()

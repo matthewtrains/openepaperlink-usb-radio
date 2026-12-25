@@ -10,12 +10,16 @@ from dataclasses import dataclass
 HELLO, HEARTBEAT, SET_CONFIG, SET_PENDING, CANCEL_PENDING, DATA_CHUNK = 1, 2, 3, 4, 5, 6
 GET_STATS, ALLOW_CLEAR, ALLOW_ADD = 8, 9, 10
 SCREEN_DATA, SCREEN_SHOW, SCREEN_READ = 0x20, 0x21, 0x22
+BLE_SCAN, BLE_CONNECT, BLE_WRITE, BLE_DISCONNECT = 0x30, 0x31, 0x32, 0x33
 CHECKIN, DATA_NEEDED, BLOCK_SERVED, XFER_COMPLETE, XFER_TIMEOUT = 0x40, 0x41, 0x42, 0x43, 0x44
 TAG_RETURN_DATA = 0x45
+BLE_ADV, BLE_STATE, BLE_NOTIFY, BLE_WRITTEN = 0x50, 0x51, 0x52, 0x53
 ACK, NAK, HELLO_REPLY, STATUS = 0x7E, 0x7F, 0x81, 0x82
 FLAG_RESPONSE, FLAG_RETRANSMIT = 1, 2
 CAP_SUBGHZ = 1 << 2
 CAP_SCREEN = 1 << 7
+CAP_24GHZ = 1 << 8
+CAP_BLE = 1 << 9
 SCREEN_ON = 1 << 2
 NAK_NAMES = {1: "unknown type", 2: "bad length", 3: "invalid parameter", 4: "no free slot",
              5: "no cache space", 6: "busy"}
@@ -260,6 +264,10 @@ class Radio:
     def set_channel(self, channel: int, flags: int = LOCKED) -> None:
         """Sub-GHz channel; 0 switches the radio off. 2.4 GHz channel and power stay unchanged."""
         self.request(SET_CONFIG, struct.pack("<BBbBBB", 0xFF, channel, 0x7F, flags, 0, 0xFF))
+
+    def set_channel_24(self, channel: int, flags: int = LOCKED) -> None:
+        """2.4 GHz channel; 0 switches that part off."""
+        self.request(SET_CONFIG, struct.pack("<BBbBBB", channel, 0xFF, 0x7F, flags, 0, 0xFF))
 
     def screen_address(self) -> int:
         """Where the radio's own screen is on I2C, or 0 if it has none."""

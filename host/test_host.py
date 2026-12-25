@@ -162,17 +162,28 @@ class Images(unittest.TestCase):
         for kind in tagimage.TYPES.values():
             img = Image.new("RGB", kind.size, "white")
             for i in range(0, kind.width * kind.height, 37):
-                img.putpixel((i % kind.width, i // kind.width), kind.palette[1 + i % 2])
-            wide, high = kind.size[::-1] if kind.sideways else kind.size
+                img.putpixel((i % kind.width, i // kind.width), kind.palette[1 + i % (len(kind.palette) - 1)])
+            wide, high = kind.size[::-1] if kind.turn % 2 else kind.size
             row, px = (wide + 7) // 8, img.load()
             planes = [bytearray(row * high), bytearray(row * high)]
             for y in range(high):
                 for x in range(wide):
-                    v = px[(kind.width - 1 - y, x) if kind.sideways else (x, y)]
-                    if v != tagimage.WHITE:
-                        planes[kind.palette.index(v) - 1][y * row + x // 8] |= 0x80 >> (x % 8)
+                    v = px[[(x, y), (kind.width - 1 - y, x), (wide - 1 - x, high - 1 - y), (y, wide - 1 - x)][kind.turn]]
+                    best = kind.palette.index(v)
+                    for plane in (0, 1):
+                        if best >> plane & 1:
+                            planes[plane][y * row + x // 8] |= 0x80 >> (x % 8)
             with self.subTest(kind.name):
-                self.assertEqual(tagimage.encode(img, kind), (0x21, bytes(planes[0] + planes[1])))
+                if kind.packed:
+                    order = [tagimage.BLACK, tagimage.WHITE, tagimage.YELLOW, tagimage.RED]
+                    data, got = tagimage.encode(img, kind)[1], []
+                    for byte in data:
+                        got += [order[byte >> s & 3] for s in (6, 4, 2, 0)]
+                    self.assertEqual(got, [px[kind.width - 1 - y, x] for y in range(high) for x in range(wide)])
+                elif kind.extras:
+                    self.assertEqual(tagimage.encode(img, kind), (0x21, bytes(planes[0] + planes[1])))
+                else:
+                    self.assertEqual(tagimage.encode(img, kind), (0x20, bytes(planes[0])))
                 self.assertEqual(tagimage.test_image(1, "now", kind=kind).size, kind.size)
 
     def test_test_images_differ(self):

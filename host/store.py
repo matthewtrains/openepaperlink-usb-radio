@@ -26,6 +26,21 @@ MAX_FOUND = 1000  # new tags are no longer added by themselves above this; the r
 FIRST_BOOT = 0xFC  # the wakeup reason of a tag that just started up
 
 
+class Changes:
+    """The radio services have to be told something. Each one clears its own event."""
+
+    def __init__(self):
+        self.events: list[threading.Event] = []
+
+    def watch(self) -> threading.Event:
+        self.events.append(threading.Event())
+        return self.events[-1]
+
+    def set(self) -> None:
+        for event in self.events:
+            event.set()
+
+
 @dataclass(frozen=True)
 class Offer:
     """What the radio gives a tag at its next check-in."""
@@ -80,7 +95,7 @@ class Store:
         self.folder = pathlib.Path(folder)
         (self.folder / "images").mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self.changed = threading.Event()  # the radio has to be told something
+        self.changed = Changes()
         self.notify = lambda mac: None  # the web page has to be told something
         self.unsaved = False
         self.pictures: dict[str, Offer] = {}
@@ -271,9 +286,32 @@ class Store:
             self.notify(str(item["mac"]).upper())
         return added, skipped
 
-    def waiting(self) -> dict[str, Offer]:
+    def carrier(self, mac: str) -> str | None:
+        """Which radio reaches a tag: the one that heard it last, else what its address and type say."""
+        tag = self.tags[mac]
+        hw = tag.get("hw")
+        if tag.get("via"):
+            return tag["via"]
+        if mac.startswith("1337") or hw is not None and hw & 0xF0 == 0xB0:
+            return tagimage.BLE
+        return None if hw is None else tagimage.SUBGHZ if hw in tagimage.SUBGHZ_TYPES else tagimage.GHZ24
+
+    def packed(self, mac: str) -> bool:
+        with self.lock:
+            return self._kind(mac).packed
+
+    def reached_by(self, carrier: str) -> list[str]:
+        """The tags this radio may have to answer; one that nobody has heard yet counts for all but Bluetooth."""
+        with self.lock:
+            fits = (carrier,) if carrier == tagimage.BLE else (carrier, None)
+            return [mac for mac in self.tags if self.carrier(mac) in fits]
+
+    def waiting(self, carrier: str | None = None) -> dict[str, Offer]:
         """What the tags do not have yet; a command goes before a picture."""
         with self.lock:
+            if carrier:
+                mine = set(self.reached_by(carrier))
+                return {mac: offer for mac, offer in self.waiting().items() if mac in mine}
             out = {mac: p for mac, p in self.pictures.items()
                    if self.tags[mac]["delivered"] != p.version.hex()
                    and self.tags[mac].get("hw", tagimage.DEFAULT) in tagimage.TYPES}
@@ -287,13 +325,16 @@ class Store:
                     return source[mac]
         return None
 
-    def seen(self, mac: str, rssi: int, lqi: int, full: dict | None) -> None:
+    def seen(self, mac: str, rssi: int, lqi: int, full: dict | None, via: str = tagimage.SUBGHZ) -> None:
         with self.lock:
             new = mac not in self.tags
             if new and not self._found(mac, full):
                 return
             tag = self.tags[mac]
-            tag.update(seen=int(time.time()), rssi=rssi, lqi=lqi)
+            moved = tag.get("via", via) != via or "hw" not in tag and "via" not in tag
+            tag.update(seen=int(time.time()), rssi=rssi, lqi=lqi, via=via)
+            if moved:
+                self.changed.set()  # it belongs to another radio
             if full:
                 changed = full["hw"] != tag.get("hw", tagimage.DEFAULT)
                 tag.update(full)
@@ -324,7 +365,7 @@ class Store:
     def raw(self, mac: str) -> bytes:
         """The picture as the original serves it: always both colour planes."""
         with self.lock:
-            return self.pictures[mac].data.ljust(self._kind(mac).width * self._kind(mac).height // 4, b"\0")
+            return self.pictures[mac].data.ljust(self._kind(mac).width * self._kind(mac).height // (4 if self._kind(mac).extras else 8), b"\0")
 
     def record(self, mac: str) -> dict:
         """One tag as the original's /get_db shows it (fillNode in tag_db.cpp)."""
@@ -342,7 +383,7 @@ class Store:
                 "isexternal": False, "apip": "0.0.0.0", "rotate": tag.get("rotate", 0), "lut": tag.get("lut", 0),
                 "invert": tag.get("invert", 0), "updatecount": tag.get("updates", 0),
                 "updatelast": tag.get("sent_at", 0), "ch": tag.get("channel", 0), "ver": tag.get("version", 0),
-                "imgtype": tagimage.RAW_2BPP if picture else 0, "imgcrc": -1,
+                "imgtype": (tagimage.RAW_2BPP if kind.extras else tagimage.RAW_1BPP) if picture else 0, "imgcrc": -1,
                 # only this server has these
                 "room": tag.get("room", ""), "shown": tag.get("shown", ""), "width": kind.width, "height": kind.height,
                 "accent": kind.accent_name, "supported": hw in tagimage.TYPES,

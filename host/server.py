@@ -41,6 +41,7 @@ CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPap
           "lowbatt": 2400} | screen.DEFAULTS
 SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str, "lowbatt": int}
 UPDATE_CHECK_S = 24 * 3600
+CHANNELS_24 = (11, 15, 20, 25, 26)  # those that the tags look for; 27 is one too, but the C6 cannot use it
 SETTLE_S, CONFIRM_S = 10, 90  # an updated version has this long to reach the radio
 QUIET_S = 3600  # without a check-in for this long, a tag counts as gone quiet
 log = logging.getLogger("web")
@@ -76,8 +77,8 @@ async def guard(request: web.Request, handler):
 
 
 class Server:
-    def __init__(self, store: Store, radio: RadioService | None):
-        self.store, self.radio = store, radio
+    def __init__(self, store: Store, radio: RadioService | None, second: RadioService | None = None):
+        self.store, self.radio, self.second = store, radio, second  # the second is for 2.4 GHz and Bluetooth
         self.started = time.time()
         self.updates = updates.Updates(store.folder)
         self.clients: set[web.WebSocketResponse] = set()
@@ -146,9 +147,19 @@ class Server:
             except (ConnectionError, RuntimeError, asyncio.TimeoutError):
                 self.clients.discard(ws)
 
+    def state(self) -> dict:
+        """Of the main radio, or of the second one if there never was a main one."""
+        if self.radio is None:
+            return {}
+        only = self.second and self.second.state["connected"] and self.radio.state["reconnects"] < 0
+        return self.second.state if only else self.radio.state
+
+    def online(self) -> bool:
+        return self.state().get("connected", False)
+
     def ap_state(self) -> int:
         """The original's codes: 1 online, 5 failed, 7 without radio."""
-        return 7 if self.radio is None else 1 if self.radio.state["connected"] else 5
+        return 7 if self.radio is None else 1 if self.online() else 5
 
     def sys(self) -> dict:
         now = int(time.time())
@@ -161,16 +172,20 @@ class Server:
                 "timeoutcount": sum(1 for t in tags if t["lastseen"] and now - t["lastseen"] > 3600)}
 
     async def ticker(self) -> None:
-        shown = online = None
+        shown = online = second = None
         while True:
             self._note_quiet()
-            if self.radio and self.radio.state["connected"] != online:
-                if online is not None or self.radio.state["connected"]:
-                    online = self.radio.state["connected"]
+            if self.radio and self.online() != online:
+                if online is not None or self.online():
+                    online = self.online()
                     self.note("The radio is online" if online else "The radio went offline", not online)
+            if self.second and self.second.state["connected"] != second:
+                if second is not None or self.second.state["connected"]:
+                    second = self.second.state["connected"]
+                    self.note(f"The 2.4 GHz and Bluetooth radio {'is online' if second else 'went offline'}", not second)
             if self.clients:
                 await self.send({"sys": self.sys()})
-                error = self.radio.state["error"] if self.radio else ""
+                error = self.state().get("error", "")
                 if error != shown and error:
                     await self.send({"errMsg": error})
                 shown = error
@@ -233,14 +248,16 @@ class Server:
 
     def config(self) -> dict:
         channel = self.radio.channel if self.radio else self.store.config.get("subghzchannel", 0)
-        return CONFIG | self.store.config | {"subghzchannel": channel}
+        second = {"channel": self.second.channel, "ble": int(self.second.bluetooth)} if self.second else {}
+        return CONFIG | self.store.config | {"subghzchannel": channel} | second
 
     async def get_config(self, _request) -> web.Response:
         flags = {"C6": "0", "H2": "0", "TLSR": "0", "savespace": "0", "hasFlasher": "0", "hasBLE": "0", "hasSubGhz": "1"}
         return web.json_response(flags | {"apstate": str(self.ap_state())} | self.config())
 
     async def sysinfo(self, _request) -> web.Response:
-        state = self.radio.state if self.radio else {}
+        state = self.state()
+        second = self.second.state if self.second else {"connected": False, "reconnects": -1, "error": ""}
         return web.json_response({
             "alias": self.config()["alias"], "env": "usb-radio", "buildtime": "0", "buildversion": VERSION, "sha": "",
             "psramsize": 0, "flashsize": 0, "rollback": False, "ap_version": 0x25, "ap_type": 0, "ap_typename": "USB radio",
@@ -248,6 +265,8 @@ class Server:
             "resetreason": "", "crashed": False, "currtime": int(time.time()), "has_sws_flasher": 0,
             "hasC6": 0, "hasH2": 0, "hasTslr": 0, "hasFlasher": 0,
             "screen": self.radio.screen.found if self.radio else "",
+            # untested on real tags; the page shows its settings once there has been one
+            "radio2": {"found": second["reconnects"] >= 0, "connected": second["connected"], "error": second["error"]},
             "radio_error": state.get("error", ""), "radio_reconnects": max(0, state.get("reconnects", 0))})
 
     async def wifi_config(self, _request) -> web.Response:
@@ -322,6 +341,12 @@ class Server:
             if channel and channel not in oepl_usb.CHANNELS:
                 raise ValueError("no such channel")
             values["subghzchannel"] = channel
+        if self.second and "channel" in form:
+            values["channel"] = int(str(form["channel"]))
+            if values["channel"] and values["channel"] not in CHANNELS_24:
+                raise ValueError("no such channel")
+        if self.second and "ble" in form:
+            values["ble"] = int(str(form["ble"]) == "1")
         values |= {k: screen.clean_setting(k, str(form[k])) for k in screen.DEFAULTS if k in form}
         if "lock" in form:
             values["lock"] = int(str(form["lock"]))
@@ -332,6 +357,10 @@ class Server:
             self.store.changed.set()
         if "subghzchannel" in values and self.radio:
             self.radio.set_channel(values["subghzchannel"])
+        if "ble" in values:
+            self.second.bluetooth = bool(values["ble"])
+        if self.second and "channel" in values:
+            self.second.set_channel(values["channel"])
         return web.Response(text="Ok, saved")
 
     async def reboot(self, _request) -> web.Response:
@@ -348,7 +377,7 @@ class Server:
 
     async def update_install(self, request: web.Request) -> web.Response:
         version = str((await request.post())["version"])
-        online = bool(self.radio and self.radio.state["connected"])
+        online = self.online()
         await asyncio.to_thread(self.updates.install, version, online)
         self.loop.call_later(0.5, self.stop.set)
         return web.Response(text="OK, restarting")
@@ -374,7 +403,7 @@ class Server:
             return
         end = time.monotonic() + CONFIRM_S
         await asyncio.sleep(SETTLE_S)
-        while self.updates.versions.state.get("radio") and not (self.radio and self.radio.state["connected"]):
+        while self.updates.versions.state.get("radio") and not self.online():
             if time.monotonic() > end:
                 self.updates.undo("it did not reach the radio")
                 self.stop.set()
@@ -436,7 +465,14 @@ async def run(args) -> None:
     store = Store(args.data)
     channel = store.config.get("subghzchannel", args.channel)
     radio = None if args.no_radio else RadioService(store, lambda: oepl_usb.open_port(args.port), channel)
-    server = Server(store, radio)
+    second = None
+    port2 = args.port2 or ("usb" if args.port == "usb" else "")
+    if radio and port2:
+        # on USB it leaves asking an unknown device what it is to the main radio, until that one is connected
+        second = RadioService(store, lambda: oepl_usb.open_port(port2, tagimage.GHZ24, radio.state["connected"]),
+                              store.config.get("channel", 25), kind=tagimage.GHZ24,
+                              bluetooth=bool(store.config.get("ble", 1)), main=radio)
+    server = Server(store, radio, second)
     runner = web.AppRunner(server.app(), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, args.listen, args.web_port).start()
@@ -444,12 +480,16 @@ async def run(args) -> None:
         asyncio.get_running_loop().add_signal_handler(sig, server.stop.set)
     if radio:
         radio.start()
+        if second:
+            second.start()
     log.info("version %s, web page on port %d", server.updates.running, args.web_port)
     if radio:
         server._spawn(server.watch_updates())
     await server.stop.wait()
     if radio:
         await asyncio.to_thread(radio.stop)
+        if second:
+            await asyncio.to_thread(second.stop)
     await runner.cleanup()
     store.save()
     store.history.close()
@@ -458,6 +498,8 @@ async def run(args) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", default="usb", help="usb, or a serial port")
+    parser.add_argument("--port2", default="", help="an ESP32-C6 for 2.4 GHz and Bluetooth tags (untested): a serial "
+                        "port. With --port usb it is found by itself")
     parser.add_argument("--channel", type=int, required=True, choices=oepl_usb.CHANNELS, metavar="100-105|200-205",
                         help="until another one is saved on the web page")
     parser.add_argument("--data", required=True, help="folder for the tag list and pictures")

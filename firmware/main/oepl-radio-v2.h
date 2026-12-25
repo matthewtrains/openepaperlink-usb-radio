@@ -64,6 +64,11 @@ enum v2Type {  // values for v2Header.type
     V2_SCREEN_DATA = 0x20,
     V2_SCREEN_SHOW = 0x21,
     V2_SCREEN_READ = 0x22,
+    // only the USB radio, see V2_CAP_BLE
+    V2_BLE_SCAN = 0x30,
+    V2_BLE_CONNECT = 0x31,
+    V2_BLE_WRITE = 0x32,
+    V2_BLE_DISCONNECT = 0x33,
     // radio -> S3, events
     V2_CHECKIN = 0x40,
     V2_DATA_NEEDED = 0x41,
@@ -72,6 +77,10 @@ enum v2Type {  // values for v2Header.type
     V2_XFER_TIMEOUT = 0x44,
     V2_TAG_RETURN_DATA = 0x45,
     V2_LOG = 0x46,
+    V2_BLE_ADV = 0x50,
+    V2_BLE_STATE = 0x51,
+    V2_BLE_NOTIFY = 0x52,
+    V2_BLE_WRITTEN = 0x53,
     // responses, both directions
     V2_ACK = 0x7E,
     V2_NAK = 0x7F,
@@ -99,6 +108,8 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_ALLOW_LIST (1 << 6)  // ALLOW_* and the lock bits in SET_CONFIG
 
 #define V2_CAP_SCREEN (1 << 7)      // SCREEN_*. Set with or without a screen connected
+#define V2_CAP_24GHZ (1 << 8)       // only the USB radio: it answers tags on 802.15.4
+#define V2_CAP_BLE (1 << 9)         // BLE_*
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -203,6 +214,33 @@ struct v2ScreenRead {
     uint16_t offset;
 } __attribute__((packed));
 
+// Bluetooth: the radio only carries bytes, the computer knows the tags. One connection at a time; the
+// scan pauses while there is one. Addresses are least significant byte first.
+struct v2BleScan {
+    uint8_t on;
+    uint16_t intervalMs;
+    uint16_t windowMs;  // listens this long in every interval
+} __attribute__((packed));
+
+// Connects, agrees on a packet size, finds the characteristics and subscribes to ctrl. BLE_STATE tells
+// how it went.
+struct v2BleConnect {
+    uint8_t addr[6];
+    uint8_t addrType;
+    uint16_t service;  // 16-bit UUIDs
+    uint16_t ctrl;
+    uint16_t data;     // 0: the tag has none
+} __attribute__((packed));
+
+#define V2_BLE_TO_DATA 0x01  // to data instead of ctrl
+#define V2_BLE_CONFIRM 0x02  // the tag has to confirm it; BLE_WRITTEN follows
+struct v2BleWrite {
+    uint8_t flags;
+    uint8_t bytes[];
+} __attribute__((packed));
+
+// BLE_DISCONNECT has no payload. BLE_STATE follows if there was a connection.
+
 // --- radio -> S3 --------------------------------------------------------------------------------
 
 struct v2HelloReply {
@@ -294,6 +332,32 @@ struct v2Log {
     char text[];    // not terminated
 } __attribute__((packed));
 
+// The manufacturer data of an advertisement, for these companies only and at most every 15 s for a tag
+#define V2_BLE_COMPANY_OEPL 0x1337
+#define V2_BLE_COMPANY_GICISKY 0x5053
+#define V2_BLE_ADV_MAX 31
+struct v2BleAdv {
+    uint8_t addr[6];
+    uint8_t addrType;
+    int8_t rssi;
+    uint8_t data[];  // starts with the company
+} __attribute__((packed));
+
+#define V2_BLE_CLOSED 0
+#define V2_BLE_READY 1
+struct v2BleState {
+    uint8_t state;
+    int16_t reason;  // NimBLE's code: why it was closed or did not open
+    uint16_t mtu;    // a write holds 3 bytes less
+} __attribute__((packed));
+
+// BLE_NOTIFY has what the tag sent on ctrl, up to this many bytes
+#define V2_BLE_NOTIFY_MAX 64
+
+struct v2BleWritten {
+    int16_t status;  // 0: the tag confirmed it
+} __attribute__((packed));
+
 struct v2Nak {
     uint8_t code;  // v2NakCode
 } __attribute__((packed));
@@ -320,6 +384,10 @@ V2_STATIC_ASSERT(sizeof(struct v2Checkin) == 49, "CHECKIN");
 V2_STATIC_ASSERT(sizeof(struct v2DataNeeded) == 26, "DATA_NEEDED");
 V2_STATIC_ASSERT(sizeof(struct v2BlockServed) == 21, "BLOCK_SERVED");
 V2_STATIC_ASSERT(sizeof(struct v2XferEnd) == 16, "XFER_COMPLETE / XFER_TIMEOUT");
+V2_STATIC_ASSERT(sizeof(struct v2BleScan) == 5, "BLE_SCAN");
+V2_STATIC_ASSERT(sizeof(struct v2BleConnect) == 13, "BLE_CONNECT");
+V2_STATIC_ASSERT(sizeof(struct v2BleAdv) == 8, "BLE_ADV");
+V2_STATIC_ASSERT(sizeof(struct v2BleState) == 5, "BLE_STATE");
 V2_STATIC_ASSERT(sizeof(struct v2TagReturnData) + 101 <= V2_MAX_PAYLOAD, "TAG_RETURN_DATA");
 
 // --- framing ------------------------------------------------------------------------------------

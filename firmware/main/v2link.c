@@ -159,7 +159,7 @@ void v2QueueEvent(uint8_t type, const void *payload, size_t len, bool urgent) {
         // transfer results and tag data are kept.
         uint8_t victim = 0xFF;
         for (uint8_t i = evOutstanding ? 1 : 0; i < queued; i++) {
-            if (queue[i].type == V2_CHECKIN || queue[i].type == V2_BLOCK_SERVED) {
+            if (queue[i].type == V2_CHECKIN || queue[i].type == V2_BLE_ADV || queue[i].type == V2_BLOCK_SERVED) {
                 victim = i;
                 break;
             }

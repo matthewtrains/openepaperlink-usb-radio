@@ -19,6 +19,10 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 > **Early version.** It works with real 2.9" tags, but it is new and has not run for long. It is an
 > independent project based on OpenEPaperLink, not an official part of it.
 
+> **2.4 GHz and Bluetooth tags are untested on this setup.** There is firmware for a second radio, an ESP32-C6, that is
+> meant to reach them. It compiles and the server passes with simulated tags, but it has never run on a real ESP32-C6
+> or with a real tag. Expect problems. [More about it](#24-ghz-and-bluetooth-tags-untested)
+
 ## What works
 
 - **Tags:** every sub-GHz tag type of OpenEPaperLink, with its firmware on the tag. The server gets the type from the
@@ -56,8 +60,8 @@ Home Assistant / browser  ->  server (Linux container)  ->  USB  ->  ESP32-S3 + 
 ## What does not
 
 - The access point's own content (weather, calendar, clock and so on). Draw it in Home Assistant instead.
-- Tags that use 2.4 GHz or Bluetooth, such as those from Solum, Hanshow and Gicisky. OpenEPaperLink supports them, but the
-  CC1101 radio used here cannot reach those frequencies.
+- Tags that use 2.4 GHz or Bluetooth, such as those from Solum, Hanshow and Gicisky, with the ESP32-S3 and CC1101 alone. They need
+  a second radio, which is [untested](#24-ghz-and-bluetooth-tags-untested).
 - Flashing a tag's LED, and updating a tag's own firmware over the air. Neither is needed for normal use.
 - A password. As with the original, anyone on your network can use it. Do not open it to the internet.
 
@@ -157,6 +161,30 @@ USB number.
 A tag that lost its access point looks for one about once an hour. Taking its battery out and putting it back in
 makes it search at once.
 
+## 2.4 GHz and Bluetooth tags (untested)
+
+**Nobody has tried this with real hardware yet.** The code follows OpenEPaperLink's own, and passes with simulated tags
+only. If you have such a tag and an ESP32-C6, please report how it goes, also if it fails.
+
+You need an ESP32-C6 board with at least 4 MB flash and its own USB port. It needs no other parts or wires, and works next
+to the ESP32-S3 or without one.
+
+1. Save what is on the board first: `esptool --port PORT read_flash 0 ALL backup.bin`
+2. Flash it: `esptool --chip esp32c6 --port PORT write_flash 0x0 firmware-bin/oepl_usb_radio_c6_untested.bin`
+3. Plug it into the server. With `--port usb`, as `install.sh` sets it, it is found by itself. In a container, pass it
+   through as a second USB device. With serial ports, add `--port2 PORT`.
+4. Settings then shows "2.4 GHz and Bluetooth", with the channel (11, 15, 20, 25 or 26) and a switch for Bluetooth.
+
+What to know:
+
+- **The tag needs the right firmware.** As with OpenEPaperLink itself, 2.4 GHz tags have to be flashed with its firmware
+  first, which often takes a programmer or a jig. Gicisky's Bluetooth tags are meant to work as sold.
+- **Both kinds share one antenna.** Espressif does not officially support listening to both all the time. So Bluetooth
+  only listens a tenth of the time. If 2.4 GHz tags miss check-ins, switch Bluetooth off.
+- **Not included:** tags with more than four colors, with segments or with a TFT screen of OpenEPaperLink's own, channel 27, and
+  2.4 GHz tags that need another kind of radio. Over Bluetooth, only reboot and reset work as commands.
+- An ordinary Bluetooth or 2.4 GHz dongle does not work in place of the ESP32-C6.
+
 ## Case
 
 ![The case taken apart, with dimensions in millimeters](docs/case-exploded.jpg)
@@ -195,19 +223,21 @@ unplugged, then close the case. `case-screen/source/` has the CAD source.
 ## Building the firmware
 
 `scripts/build.ps1` compiles it on Windows with ESP-IDF 5.5.5, expected in `%USERPROFILE%\esp`. It never touches
-a board.
+a board. `-Link c6` makes the untested ESP32-C6 one.
 
 ## Tests
 
 In `host/`: `python -m unittest test_host` (protocol), `test_server` (the server with simulated tags and the
-Home Assistant integration's library; needs `aiohttp` and `py-oepl`) and `test_firmware_qemu` (the compiled
+Home Assistant integration's library; needs `aiohttp` and `py-oepl`), `test_second_radio` (simulated 2.4 GHz and
+Bluetooth tags) and `test_firmware_qemu` (the compiled
 firmware in Espressif's emulator).
 
 ## License and credits
 
 Based on [OpenEPaperLink](https://github.com/OpenEPaperLink/OpenEPaperLink) (commit fa91c50), whose authors also credit
 dmitry.gr and atc1441. The radio code in `firmware/` comes from its ESP32-C6 firmware and `host/www/` is its web page.
-Both were changed: the firmware got a USB link, a wiring check and a tag list, and lost its 2.4 GHz part. The original
+Both were changed: the firmware got a USB link, a wiring check and a tag list, and its 2.4 GHz part is only in the untested ESP32-C6 version. The Bluetooth part
+follows its `ble_filter.cpp` and `ble_writer.cpp`. The original
 web page got upright, clickable tag pictures, an "Add tag" button and a layout button, and hides settings that do not
 apply. The modern layout (`modern.html`, `.css` and `.js`) is new.
 
