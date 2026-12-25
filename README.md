@@ -1,7 +1,7 @@
-# OpenEPaperLink over USB: no ESP32 access point needed
+# OpenEPaperLink on your own server, with an ESP32 as a sub-GHz USB dongle
 
-An OpenEPaperLink server for a computer, VM or container. An ESP32-S3 with a CC1101 module on a USB cable does
-the sub-GHz radio, and the computer does everything else. The web page was overhauled, the original one is still
+This replaces the usual ESP32 access point. The server runs on your computer, VM or container, and an ESP32-S3 with a
+CC1101 module is the sub-GHz dongle that reaches the tags. The web page was overhauled, the original one is still
 included, and the Home Assistant integration works with it.
 
 > **AI disclaimer:** this project was modified using AI, and the changes have not been reviewed by a human.
