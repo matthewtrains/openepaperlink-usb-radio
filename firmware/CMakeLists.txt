@@ -6,7 +6,9 @@ idf_build_set_property(MINIMAL_BUILD ON)
 # Raise the number for every published change. 38: optional screen. 39: only an ESP32-C6 build. 40: the setting for
 # new tags works. 41: updates over the cable. 44: the hub's touchscreen
 set(number 44)
-if("${SDKCONFIG_DEFAULTS}" MATCHES "uart")
+if("${SDKCONFIG_DEFAULTS}" MATCHES "sc01")
+    set(PROJECT_VER "${number}-sc01")
+elseif("${SDKCONFIG_DEFAULTS}" MATCHES "uart")
     set(PROJECT_VER "${number}-uart")
 elseif("${SDKCONFIG_DEFAULTS}" MATCHES "c6")
     set(PROJECT_VER "${number}-c6")

@@ -1,5 +1,6 @@
 """The hub's color touchscreen (480 x 320, optional; see the folder hub): draws its pages, sends the areas that
-changed, and does what a touch asks for. Also its light bar, buzzer and sensors. Never tried on real parts."""
+changed, and does what a touch asks for. Also its light bar, buzzer and sensors. A WT32-SC01 Plus (see the folder
+hub-sc01) has the same screen without those. Never tried on real parts."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ HOME_AFTER_S = 60  # back to the first page
 CONFIRM_S = 4
 INFO_S = 2
 FRAME_S = 0.25
+DRAW_S = 0.025  # for areas in a row, before it looks after the tags again
 ROWS = 5  # in a list
 SWIPE = 40
 
@@ -133,6 +135,8 @@ class Hub:
         self.store, self.small, self.clock = store, small, clock
         self.events = lambda: []  # the server's list of what happened
         self.found = ""  # for the settings page: "yes" or "no", or empty without a radio that can have one
+        self.extras = True  # a light bar and a buzzer can be there, which a WT32-SC01 Plus has no pins for
+        self.without_radio = False  # only try_screen.py: shows the pages although the CC1101 is missing
         self.lux: int | None = None
         self.temperature: float | None = None  # in degrees Celsius, corrected
         self.humidity: int | None = None
@@ -148,6 +152,7 @@ class Hub:
         self.sent: Image.Image | None = None  # what is on the panel
         self.frame: Image.Image | None = None  # what is to be there
         self.todo: list[tuple[int, int, int, int]] = []
+        self.held: tuple[int, int, int, int] | None = None  # sent, but to be shown with the next one
         self.model = None
         self.buttons: list[Button] = []
         self.set: tuple | None = None
@@ -305,7 +310,13 @@ class Hub:
             self.at = max(0, min(self.at, (len(events) - 1) // ROWS))
             return "activity", head, tuple((small._time(e["time"]), e["text"], e["bad"]) for e in events[self.at * ROWS:(self.at + 1) * ROWS]), self.at, len(events)
         if self.page == "settings":
-            return ("settings", head, *(self.setting(k) for k in ("hub_light", "hub_sound", "hub_lights", "hub_alerts")),
+            rows = [("Brightness", "hub_light", ("Low", "Medium", "High"))]
+            if self.extras:
+                rows += [("Sound", "hub_sound", ("Off", "Alerts", "All")), ("Light bar", "hub_lights", ("Off", "On"))]
+            else:
+                rows += [("At night", "hub_night", ("Same", "Dim", "Off")), ("Picture", "hub_flip", ("Normal", "Turned"))]
+            rows.append(("Alerts", "hub_alerts", ("Off", "On")))
+            return ("settings", head, tuple((*row, self.setting(row[1])) for row in rows),
                     self._indoor(), self.humidity, small.channel)
         heard = [m for m in tags if tags[m].get("seen")]
         latest = sorted((m for m in tags if self._version(m)), key=lambda m: -tags[m].get("sent_at", 0))[:3]
@@ -423,10 +434,8 @@ class Hub:
             c.text(100, y + 28, text, 20, AMBER if bad else INK, width=366)
             c.draw.line((0, y + 55, WIDTH, y + 55), fill=LINE)
 
-    def _settings(self, c: Canvas, head, light, sound, lights, alerts, indoor, humidity, channel) -> None:
+    def _settings(self, c: Canvas, head, rows, indoor, humidity, channel) -> None:
         self._bar(c, head, "Settings")
-        rows = [("Brightness", "hub_light", ["Low", "Medium", "High"], light), ("Sound", "hub_sound", ["Off", "Alerts", "All"], sound),
-                ("Light bar", "hub_lights", ["Off", "On"], lights), ("Alerts", "hub_alerts", ["Off", "On"], alerts)]
         for i, (word, key, names, value) in enumerate(rows):
             y = 48 + 56 * i
             c.text(16, y + 23, word, 21)
@@ -556,7 +565,7 @@ class Hub:
     # --- sending it ----------------------------------------------------------------------------
 
     def step(self, radio: v2.Radio) -> None:
-        """Called all the time. It does one short thing at most, for tags must not wait."""
+        """Called all the time. It never takes long, for tags must not wait."""
         if not radio.caps & v2.CAP_HUB or radio.events:
             return
         now = time.monotonic()
@@ -564,7 +573,7 @@ class Hub:
             self.next_info = now + INFO_S
             info = radio.hub_info()
             if info.present and info.epoch != self.epoch:  # it has started, or drew something by itself
-                self.epoch, self.sent, self.model, self.set = info.epoch, None, None, None
+                self.epoch, self.sent, self.held, self.model, self.set = info.epoch, None, None, None, None
             self.found = "yes" if info.present else "no"
             self.lux, self.humidity = info.lux, info.humidity
             self.temperature = None if info.temperature is None else info.temperature - self.setting("hub_offset") / 2
@@ -582,12 +591,16 @@ class Hub:
                 self.go("home")
                 self.todo, self.next = [], now + 60
                 return
-        if self.todo:
+        if self.held and not self.todo:
+            self.todo = [self.held]  # the rest is not needed after all
+        end = time.monotonic() + DRAW_S
+        while self.todo and not radio.events and time.monotonic() < end:
             if self.sent is None:
                 self.sent = Image.new("RGB", (WIDTH, HEIGHT))
             box = self.todo.pop(0)
             part = self.frame.crop(box)
-            radio.hub_draw(box[0], box[1], box[2] - box[0], box[3] - box[1], rgb565(part))
+            radio.hub_draw(box[0], box[1], box[2] - box[0], box[3] - box[1], rgb565(part), bool(self.todo))
+            self.held = box if self.todo else None
             self.sent.paste(part, box[:2])
 
     def _think(self, radio: v2.Radio) -> None:
@@ -600,7 +613,8 @@ class Hub:
         if self.page != "home" and time.monotonic() - self.touched > HOME_AFTER_S:
             self.go("home")
         flags, color = self._lights(now)
-        look = flags | (v2.HUB_FLIP if self.setting("hub_flip") else 0), self._backlight(now), color
+        flags |= (v2.HUB_FLIP if self.setting("hub_flip") else 0) | (v2.HUB_NO_RADIO if self.without_radio else 0)
+        look = flags, self._backlight(now), color
         if look != self.set:
             if self.set and (look[0] ^ self.set[0]) & v2.HUB_FLIP:
                 self.next_info = 0  # it has to be drawn again

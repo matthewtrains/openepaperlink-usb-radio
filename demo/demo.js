@@ -59,7 +59,7 @@ const note = (text, bad = false) => events.push({ time: now(), text, bad });
 note("The radio is online");
 let page = null;
 const tell = message => page?.onmessage?.({ data: JSON.stringify(message) });
-const asked = new URLSearchParams(location.search);  // "?holiday=halloween" shows that one on any day
+const asked = new URLSearchParams(location.search);  // "?holiday=halloween" shows that one on any day, "?hub" and "?hub=sc01" the settings of a touchscreen
 const today = () => asked.get("holiday") || (asked.has("christmas") || new Date().getMonth() === 11 && new Date().getDate() === 25 ? "christmas" : "");
 const sys = () => ({ holiday: +config.holidays ? today() : "", currtime: now(), heap: 0, recordcount: tags.size, dbsize: 0, littlefsfree: 2 ** 30, apstate: 1, runstate: 2, rssi: 0, wifistatus: 3, wifissid: "", uptime: now() - started, lowbattcount: 0, timeoutcount: 0 });
 function checkin(mac) {
@@ -154,7 +154,7 @@ async function answer(path, form) {
 	switch (name) {
 	case "get_db": return { tags: [...tags.values()] };
 	case "get_ap_config": return config;
-	case "sysinfo": return { alias: config.alias, radio_tx: 480 + (now() - started) * 2, radio_rx: 260 + now() - started, screen: "yes", hub: { found: false }, radio_error: "", radio_reconnects: 0, currtime: now() };
+	case "sysinfo": return { alias: config.alias, radio_tx: 480 + (now() - started) * 2, radio_rx: 260 + now() - started, screen: "yes", hub: asked.has("hub") ? { found: true, extras: asked.get("hub") !== "sc01", temperature: asked.get("hub") === "sc01" ? null : 22.4, humidity: asked.get("hub") === "sc01" ? null : 41, lux: asked.get("hub") === "sc01" ? null : 180 } : { found: false }, radio_error: "", radio_reconnects: 0, currtime: now() };
 	case "radio_firmware": return [{ key: "main", version: 44, newest: 44, by_hand: false, connected: true, updating: false, progress: null, note: "" }];
 	case "activity": return { events, checkins };
 	case "history": return history(mac, +new URLSearchParams(path.split("?")[1]).get("days") || 7);

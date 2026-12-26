@@ -317,6 +317,9 @@ static uint16_t radioCaps() {
 #endif
 #ifdef HAVE_HUB
     caps |= V2_CAP_HUB;
+#ifdef CONFIG_OEPL_SC01_PLUS
+    caps |= V2_CAP_HUB_HOLD;
+#endif
 #endif
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     if (curSubGhzChannel != NO_SUBGHZ_CHANNEL) caps |= V2_CAP_SUBGHZ;

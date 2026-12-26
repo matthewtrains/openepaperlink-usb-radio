@@ -1,6 +1,6 @@
 """Runs the real compiled firmware (UART build) in Espressif's ESP32-S3 emulator and talks to it.
 
-Build it first with scripts/build.ps1 -Link uart. There is no CC1101 in the emulator, so this covers
+Build it first with scripts/build.ps1 -Link uart, and -Link sc01-test for Sc01. There is no CC1101 in the emulator, so this covers
 the link, the safety settings and the image storage, but nothing about radio reception or sending.
 """
 
@@ -50,12 +50,14 @@ class SocketPort:
 
 
 class Firmware(unittest.TestCase):
+    IMAGE, WORK = IMAGE, "uart"
+
     @classmethod
     def setUpClass(cls):
         qemu = next((ESP / "tools/tools/qemu-xtensa").rglob("qemu-system-xtensa.exe"))
         cls.dir = tempfile.mkdtemp()
         flash = pathlib.Path(cls.dir) / "flash.bin"
-        flash.write_bytes(IMAGE.read_bytes().ljust(4 * 1024 * 1024, b"\xff"))
+        flash.write_bytes(cls.IMAGE.read_bytes().ljust(4 * 1024 * 1024, b"\xff"))
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             number = s.getsockname()[1]
@@ -115,7 +117,7 @@ class Firmware(unittest.TestCase):
     def memory(self, *steps):
         """Reads (name, size) or writes (name, bytes) in the running firmware, as a debugger does."""
         nm = next((ESP / "tools/tools/xtensa-esp-elf").rglob("xtensa-esp32s3-elf-nm.exe"))
-        elf = ESP / "work/uart/build/oepl_usb_radio.elf"
+        elf = ESP / "work" / self.WORK / "build/oepl_usb_radio.elf"
         names = {p[2]: int(p[0], 16) for p in map(str.split, subprocess.check_output([nm, elf], text=True).splitlines()) if len(p) == 3}
         out = []
         with socket.create_connection(("127.0.0.1", self.debugger), 5) as s:
@@ -222,9 +224,11 @@ class Firmware(unittest.TestCase):
                 radio.request(v2.HUB_DRAW, struct.pack("<HHHHH", x, y, w, h, 10))
         with self.assertRaisesRegex(v2.Refused, "invalid parameter"):
             radio.request(v2.HUB_DATA, struct.pack("<H", 8190) + bytes(3))
+        radio.hub_draw(0, 0, 480, 16, rows, True)
+        self.assertEqual(self.settled(4).crc, v2.crc16(rows))
         radio.request(v2.HUB_DATA, struct.pack("<H", 0) + b"garbage!")
         radio.request(v2.HUB_DRAW, struct.pack("<HHHHH", 0, 0, 8, 8, 8))
-        self.assertEqual(self.settled(4).bad, 1)
+        self.assertEqual(self.settled(5).bad, 1)
         radio.hub_beep([(880, 60), (0, 30), (1320, 90)])
         radio.hub_beep([])
         with self.assertRaisesRegex(v2.Refused, "bad length"):
@@ -238,9 +242,10 @@ class Firmware(unittest.TestCase):
             self.assertLess(time.monotonic(), end, "the panel's start-up did not end")
             time.sleep(0.05)
         self.assertTrue(info.present)
-        self.assertNotEqual(self.memory(("lightEncoder", 4), ("oled", 1024))[0][:4], bytes(4))
+        if self.WORK == "uart":
+            self.assertNotEqual(self.memory(("lightEncoder", 4), ("oled", 1024))[0][:4], bytes(4))
         radio.hub_draw(0, 0, 480, 16, rows)
-        self.assertEqual(self.settled(5).crc, v2.crc16(rows))
+        self.assertEqual(self.settled(6).crc, v2.crc16(rows))
         while radio.hub_info().present:
             self.assertLess(time.monotonic(), end + 8)
             time.sleep(0.1)
@@ -254,6 +259,29 @@ class Firmware(unittest.TestCase):
         again = v2.Radio(self.port, reply_timeout=0.5)
         again.connect(timeout=15)
         self.assertEqual(again.fw_version, 44)
+
+
+@unittest.skipUnless((ESP / "work/sc01-test/build/oepl_usb_radio_sc01-test.bin").exists(), "build it with -Link sc01-test")
+class Sc01(Firmware):
+    """The one for a WT32-SC01 Plus. Its panel is not in the emulator either."""
+    IMAGE, WORK = ESP / "work/sc01-test/build/oepl_usb_radio_sc01-test.bin", "sc01-test"
+
+    def test_a_kind_of_board(self):
+        self.assertEqual(self.radio.firmware(), ("44-sc01", False))
+
+    def test_w_screen_without_a_radio(self):
+        """With its CC1101 missing it shows an error, unless the computer says that it knows."""
+        for flags, own in ((0, 1), (v2.HUB_NO_RADIO, 0)):
+            self.radio.hub_set(flags, 200, (0, 0, 0))
+            areas = self.radio.hub_info().areas
+            self.memory(("panelTried", b"\x01"), ("answering", b"\x01"))
+            time.sleep(0.7)
+            self.radio.hub_draw(0, 0, 480, 16, bytes(480 * 16 * 2))
+            self.settled(areas + 1)
+            time.sleep(0.5)
+            self.assertEqual(self.memory(("local", 1))[0][0], own)
+            while self.radio.hub_info().present:
+                time.sleep(0.1)
 
 
 if __name__ == "__main__":

@@ -25,8 +25,9 @@ logging.disable(logging.CRITICAL)
 
 
 class FakeHub(FakeSite):
-    def __init__(self, tags=(A, B), present=True, lux=0xFFFF, temperature=-0x8000, humidity=0, busy_every=0):
-        super().__init__(tags, caps=0x4F | v2.CAP_HUB)
+    def __init__(self, tags=(A, B), present=True, lux=0xFFFF, temperature=-0x8000, humidity=0, busy_every=0, hold=True):
+        super().__init__(tags, caps=0x4F | v2.CAP_HUB | (v2.CAP_HUB_HOLD if hold else 0))
+        self.hidden, self.shows = {}, 0
         self.present, self.sensors, self.busy_every = present, (lux, temperature, humidity), busy_every
         self.epoch, self.areas, self.draws, self.bytes = 1, 0, 0, 0
         self.packed = bytearray(8192)
@@ -58,12 +59,18 @@ class FakeHub(FakeSite):
         self.out += self.last_reply
 
     def put(self, x, y, w, h, size):
+        hold, size = size & 0x8000, size & 0x7FFF
+        assert not hold or self.caps & v2.CAP_HUB_HOLD
         assert w and h and x + w <= 480 and y + h <= 320 and w * h <= v2.HUB_BAND
         pixels = zlib.decompress(bytes(self.packed[:size]))
         assert len(pixels) == w * h * 2
         for row in range(h):
             at = ((y + row) * 480 + x) * 2
-            self.panel[at:at + 2 * w] = pixels[row * w * 2:(row + 1) * w * 2]
+            self.hidden[at] = pixels[row * w * 2:(row + 1) * w * 2]
+        if not hold:
+            for at, line in self.hidden.items():
+                self.panel[at:at + len(line)] = line
+            self.hidden, self.shows = {}, self.shows + 1
         self.areas += 1
         self.bytes += size
 
@@ -118,7 +125,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pages(self):
         await self.start({"hub_sound": hub.SOUND_ALL}, lux=300, temperature=2240, humidity=41)
-        self.assertEqual(self.server.hub_info(), {"found": True, "temperature": 22.4, "humidity": 41, "lux": 300})
+        self.assertEqual(self.server.hub_info(), {"found": True, "extras": True, "temperature": 22.4, "humidity": 41, "lux": 300})
         self.assertEqual(self.hub.model[0][0], "home")
         await self.tap("go", "tags", "tags")
         self.assertEqual([r[1] for r in self.hub.model[0][2]], ["Freezer", "Fridge"])
@@ -246,10 +253,43 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.store.save_config({"hub": 0})
         await self.until(lambda: self.site.sets[-1][1:] == (0, (0, 0, 0)))
 
+    async def test_page_comes_at_once(self):
+        await self.start(tags=())
+        await asyncio.sleep(0.6)
+        shows, areas = self.site.shows, self.site.areas
+        await self.tap("go", "tags", "tags")
+        self.assertGreater(self.site.areas - areas, 10)
+        self.assertLessEqual(self.site.shows - shows, 2)  # the button and the page
+        # part of a page has gone out when it is not needed any more
+        self.hub.held = (0, 0, 480, 16)
+        shows = self.site.shows
+        await self.until(lambda: self.site.shows > shows and self.is_shown())
+        self.assertIsNone(self.hub.held)
+
+    async def test_radio_that_shows_each_area(self):
+        await self.start(tags=(), hold=False)
+        await self.tap("go", "settings", "settings")
+        self.assertEqual(self.site.shows, self.site.areas)
+
     async def test_without_a_touchscreen(self):
         await self.start(present=False)
         await asyncio.sleep(0.5)
         self.assertEqual((self.site.areas, self.site.sets, self.server.hub_info()["found"]), (0, [], False))
+
+    async def test_board_without_light_bar_and_buzzer(self):
+        def firmware(service, _radio):
+            service.firmware, service.firmware_number = "44-sc01", 44
+            return 0
+
+        with mock.patch.object(radioservice.RadioService, "_firmware", firmware):
+            await self.start(tags=())
+        self.assertIs(self.server.hub_info()["extras"], False)
+        await self.tap("go", "settings", "settings")
+        self.assertEqual({b.arg.split()[0] for b in self.hub.buttons if b.action == "set"}, {"hub_light", "hub_night", "hub_flip", "hub_alerts"})
+        await self.tap("set", "hub_flip 1")
+        await self.until(lambda: self.site.sets[-1][0] & v2.HUB_FLIP)
+        number, image = server.newest_firmware("44-sc01")
+        self.assertEqual((number >= 44, image[:1]), (True, b"\xe9"))
 
     async def test_long_lists_and_names(self):
         def many(store):
@@ -268,6 +308,23 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.hub.at, len(self.hub.model[0][2])), (4, 5))
         await self.tap("next")
         await self.until(lambda: self.hub.at == 0 and self.is_shown())
+
+
+class TryScreen(unittest.TestCase):
+    def test_pages_without_a_radio(self):
+        import try_screen
+        site = FakeHub(())
+        with tempfile.TemporaryDirectory() as folder:
+            h = try_screen.example(folder)
+            radio = v2.Radio(site)
+            radio.connect()
+            end = time.monotonic() + 8
+            shown = lambda: h.frame and not h.todo and bytes(site.panel) == hub.rgb565(h.frame)
+            with mock.patch("builtins.print"):
+                try_screen.show(radio, h, lambda: time.monotonic() < end and not shown())
+                self.assertTrue(shown())
+                self.assertEqual((h.model[0][2:4], site.sets[-1][0] & v2.HUB_NO_RADIO), ((16, 1), v2.HUB_NO_RADIO))
+            h.store.history.close()
 
 
 class Drawing(unittest.TestCase):

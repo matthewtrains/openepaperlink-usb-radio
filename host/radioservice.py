@@ -119,6 +119,7 @@ class RadioService(threading.Thread):
         radio.request(v2.HEARTBEAT)
         self._channel_now = None
         trial = self._firmware(radio)
+        self.hub.extras = not self.firmware.endswith("-sc01")
         self._sync(radio)
         self.state["reconnects"] += 1
         self._set(True)

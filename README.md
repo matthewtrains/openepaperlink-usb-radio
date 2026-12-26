@@ -254,13 +254,14 @@ unplugged, then close the case. `case-screen/source/` has the CAD source.
 
 **A desktop hub with a color touchscreen**, for the ESP32-S3: in its own folder, with parts, wiring, case and pictures:
 **[hub](hub/README.md)**. Nobody has built one yet.
+There is also a version for a WT32-SC01 Plus, a board with its own touchscreen: **[hub-sc01](hub-sc01/README.md)**. Its screen works, its radio has not been tried yet.
 
 **The compact one** is only a design so far: not printed, and its files are not in this repository yet.
 
 ## Building the firmware
 
 `scripts/build.ps1` compiles it on Windows with ESP-IDF 5.5.5, expected in `%USERPROFILE%\esp`. It never touches
-a board. `-Link c6` makes the untested ESP32-C6 one.
+a board. `-Link c6` makes the untested ESP32-C6 one, and `-Link sc01` the untested one for a WT32-SC01 Plus.
 
 ## Tests
 

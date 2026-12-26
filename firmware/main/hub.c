@@ -7,10 +7,9 @@
 #include "blockcache.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
-#include "driver/rmt_tx.h"
-#include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rom_crc.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -22,8 +21,29 @@
 #include "sdkconfig.h"
 #include "utils.h"
 
+#ifdef CONFIG_OEPL_SC01_PLUS
+#include "esp_lcd_panel_io.h"
+#include "freertos/semphr.h"
+#else
+#include "driver/rmt_tx.h"
+#include "driver/spi_master.h"
+#endif
+
 static const char *TAG = "HUB";
 
+#ifdef CONFIG_OEPL_SC01_PLUS
+// The WT32-SC01 Plus: all of this is fixed on the board. The panel and its touch controller share the reset pin.
+#define TOUCH_RST_GPIO 4
+#define BACKLIGHT_GPIO 45
+#define BIT_OF(n) (1ULL << (n))
+// Only these six are on its I/O plug
+#define PLUG (BIT_OF(10) | BIT_OF(11) | BIT_OF(12) | BIT_OF(13) | BIT_OF(14) | BIT_OF(21))
+_Static_assert((BIT_OF(CONFIG_SCK_GPIO) | BIT_OF(CONFIG_MOSI_GPIO) | BIT_OF(CONFIG_MISO_GPIO) | BIT_OF(CONFIG_CSN_GPIO) |
+                BIT_OF(CONFIG_GDO0_GPIO) | BIT_OF(CONFIG_GDO2_GPIO)) == PLUG, "the CC1101 is not on the I/O plug");
+_Static_assert(CONFIG_SCREEN_SDA_GPIO == 6 && CONFIG_SCREEN_SCL_GPIO == 5, "not the touch controller's pins");
+#else
+#define TOUCH_RST_GPIO CONFIG_HUB_TOUCH_RST_GPIO
+#define BACKLIGHT_GPIO CONFIG_HUB_BACKLIGHT_GPIO
 // Not 0, 45 and 46 (start-up), 19 and 20 (USB), 26 to 37 (memory), 43 and 44 (UART)
 #define HUB_PIN_OK(n) ((n) != 0 && (n) != 45 && (n) != 46 && (n) != 19 && (n) != 20 && !((n) >= 22 && (n) <= 37) &&       \
                        (n) != 43 && (n) != 44 && (n) != CONFIG_SCK_GPIO && (n) != CONFIG_MOSI_GPIO &&                     \
@@ -43,6 +63,7 @@ _Static_assert(HUB_PIN_OK(CONFIG_HUB_TOUCH_RST_GPIO) && HUB_PIN_OK(CONFIG_HUB_CS
                HUB_PIN_OK(CONFIG_HUB_BUZZER2_GPIO) && HUB_PIN_OK(CONFIG_HUB_LUX_VCC_GPIO) && HUB_PIN_OK(CONFIG_HUB_LUX_SCL_GPIO) &&
                HUB_PIN_OK(CONFIG_HUB_LUX_SDA_GPIO) && HUB_PIN_OK(CONFIG_HUB_TEMP_VCC_GPIO) && HUB_PIN_OK(CONFIG_HUB_TEMP_SCL_GPIO) &&
                HUB_PIN_OK(CONFIG_HUB_TEMP_SDA_GPIO) && HUB_PIN_OK(CONFIG_HUB_TEMP_GND_GPIO), "a pin of the hub is in use");
+#endif
 
 #define TICK_MS 10
 #define TOUCH_MS 20
@@ -87,9 +108,68 @@ static uint8_t localSerial = 0;
 static uint32_t localSince = 0;
 
 // --- the panel -------------------------------------------------------------------------------------
-static spi_device_handle_t panel;
 static volatile bool panelTried = false;  // the emulator, which has no such bus, sets it to go on without the panel
 static bool flipped = false;
+
+#ifdef CONFIG_OEPL_SC01_PLUS
+#define COMMAND_MAX 16
+static esp_lcd_panel_io_handle_t panel;
+static SemaphoreHandle_t panelSent;
+
+static bool pixelsSent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *arg) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(panelSent, &woken);
+    return woken == pdTRUE;
+}
+
+static void panelCommand(uint8_t command, const void *data, size_t n) {
+    if (!panel) return;
+    if (n <= COMMAND_MAX) {
+        esp_lcd_panel_io_tx_param(panel, command, data, n);
+    } else if (esp_lcd_panel_io_tx_color(panel, command, data, n) == ESP_OK) {
+        xSemaphoreTake(panelSent, pdMS_TO_TICKS(500));  // the memory is used again after this
+    }
+}
+
+static bool panelBus(void) {
+    const esp_lcd_i80_bus_config_t bus = {
+        .dc_gpio_num = 0,
+        .wr_gpio_num = 47,
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .data_gpio_nums = {9, 46, 3, 8, 18, 17, 16, 15},
+        .bus_width = 8,
+        .max_transfer_bytes = V2_HUB_BAND_BYTES,
+    };
+    const esp_lcd_panel_io_i80_config_t io = {
+        .cs_gpio_num = -1,  // it is the only one on this bus
+        .pclk_hz = 20000000,
+        .trans_queue_depth = 1,
+        .on_color_trans_done = pixelsSent,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .dc_levels = {.dc_data_level = 1},
+    };
+    static esp_lcd_i80_bus_handle_t handle;
+    panelSent = xSemaphoreCreateBinary();
+    return panelSent && esp_lcd_new_i80_bus(&bus, &handle) == ESP_OK && esp_lcd_new_panel_io_i80(handle, &io, &panel) == ESP_OK;
+}
+
+// The start-up commands that programs known to run on this board use (LovyanGFX, TFT_eSPI)
+static const uint8_t setup[] = {
+    // command, number of bytes, bytes
+    0xF0, 1, 0xC3, 0xF0, 1, 0x96, 0x3A, 1, 0x55,
+    0xB4, 1, 0x01, 0xB6, 3, 0x80, 0x02, 0x3B,
+    0xE8, 8, 0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33,
+    0xC1, 1, 0x06, 0xC2, 1, 0xA7, 0xC5, 1, 0x18,
+    0xE0, 14, 0xF0, 0x09, 0x0B, 0x06, 0x04, 0x15, 0x2F, 0x54, 0x42, 0x3C, 0x17, 0x14, 0x18, 0x1B,
+    0xE1, 14, 0xE0, 0x09, 0x0B, 0x06, 0x04, 0x03, 0x2B, 0x43, 0x42, 0x3B, 0x16, 0x14, 0x17, 0x1B,
+    0xF0, 1, 0x3C, 0xF0, 1, 0x69,
+};
+
+// Its pin would reset the touch controller too, so this is done with a command
+static void panelReset(void) { panelCommand(0x01, NULL, 0); }
+#else
+static spi_device_handle_t panel;
 
 static void panelSend(bool data, const void *bytes, size_t n) {
     if (!panel) return;
@@ -105,12 +185,6 @@ static void panelSend(bool data, const void *bytes, size_t n) {
 static void panelCommand(uint8_t command, const void *data, size_t n) {
     panelSend(false, &command, 1);
     if (n) panelSend(true, data, n);
-}
-
-static void panelDirection(void) {
-    // Landscape: the pins are on the right, or on the left if flipped
-    const uint8_t way = flipped ? 0xE8 : 0x28;
-    panelCommand(0x36, &way, 1);
 }
 
 static bool panelBus(void) {
@@ -134,21 +208,33 @@ static bool panelBus(void) {
 }
 
 // The start-up commands of the module's maker (lcdwiki.com, MSP3526)
-static void panelStart(void) {
-    static const uint8_t setup[] = {
-        // command, number of bytes, bytes
-        0x3A, 1, 0x55,
-        0xF0, 1, 0xC3, 0xF0, 1, 0x96,
-        0xB4, 1, 0x02, 0xB7, 1, 0xC6, 0xC0, 2, 0xC0, 0x00, 0xC1, 1, 0x13, 0xC2, 1, 0xA7, 0xC5, 1, 0x21,
-        0xE8, 8, 0x40, 0x8A, 0x1B, 0x1B, 0x23, 0x0A, 0xAC, 0x33,
-        0xE0, 14, 0xD2, 0x05, 0x08, 0x06, 0x05, 0x02, 0x2A, 0x44, 0x46, 0x39, 0x15, 0x15, 0x2D, 0x32,
-        0xE1, 14, 0x96, 0x08, 0x0C, 0x09, 0x09, 0x25, 0x2E, 0x43, 0x42, 0x35, 0x11, 0x11, 0x28, 0x2E,
-        0xF0, 1, 0x3C, 0xF0, 1, 0x69,
-    };
+static const uint8_t setup[] = {
+    // command, number of bytes, bytes
+    0x3A, 1, 0x55,
+    0xF0, 1, 0xC3, 0xF0, 1, 0x96,
+    0xB4, 1, 0x02, 0xB7, 1, 0xC6, 0xC0, 2, 0xC0, 0x00, 0xC1, 1, 0x13, 0xC2, 1, 0xA7, 0xC5, 1, 0x21,
+    0xE8, 8, 0x40, 0x8A, 0x1B, 0x1B, 0x23, 0x0A, 0xAC, 0x33,
+    0xE0, 14, 0xD2, 0x05, 0x08, 0x06, 0x05, 0x02, 0x2A, 0x44, 0x46, 0x39, 0x15, 0x15, 0x2D, 0x32,
+    0xE1, 14, 0x96, 0x08, 0x0C, 0x09, 0x09, 0x25, 0x2E, 0x43, 0x42, 0x35, 0x11, 0x11, 0x28, 0x2E,
+    0xF0, 1, 0x3C, 0xF0, 1, 0x69,
+};
+
+static void panelReset(void) {
     gpio_set_level(CONFIG_HUB_RST_GPIO, 0);
     vTaskDelay(pdMS_TO_TICKS(100));
     gpio_set_level(CONFIG_HUB_RST_GPIO, 1);
-    vTaskDelay(pdMS_TO_TICKS(50));
+}
+#endif
+
+static void panelDirection(void) {
+    // Landscape: the pins are on the right, or on the left if flipped
+    const uint8_t way = flipped ? 0xE8 : 0x28;
+    panelCommand(0x36, &way, 1);
+}
+
+static void panelStart(void) {
+    panelReset();
+    vTaskDelay(pdMS_TO_TICKS(120));
     panelCommand(0x11, NULL, 0);
     vTaskDelay(pdMS_TO_TICKS(120));
     panelDirection();
@@ -222,7 +308,34 @@ static void touchRead(void) {
     }
 }
 
-// --- light bar, buzzer, backlight ------------------------------------------------------------------
+// --- backlight -------------------------------------------------------------------------------------
+#define FULL 1023
+
+static void backlightStart(void) {
+    const ledc_timer_config_t light = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT, .timer_num = LEDC_TIMER_0, .freq_hz = 5000};
+    const ledc_channel_config_t c = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0, .gpio_num = BACKLIGHT_GPIO};
+    ledc_timer_config(&light);
+    ledc_channel_config(&c);
+}
+
+static void pwm(ledc_channel_t channel, uint32_t duty) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
+}
+
+static void backlight(int target) {
+    static int now = 0, set = -1;
+    if (now < target) now += target - now > 8 ? 8 : target - now;
+    if (now > target) now -= now - target > 8 ? 8 : now - target;
+    if (now == set) return;
+    set = now;
+    // Eyes see the lower steps as larger ones
+    const uint32_t duty = now * now * FULL / (255 * 255);
+    pwm(LEDC_CHANNEL_0, now && !duty ? 1 : duty);
+}
+
+#ifndef CONFIG_OEPL_SC01_PLUS  // which has no pins left for any of these
+// --- light bar and buzzer --------------------------------------------------------------------------
 static rmt_channel_handle_t lightChannel;
 static rmt_encoder_handle_t lightEncoder;
 
@@ -263,30 +376,17 @@ static void lightsShow(const struct v2HubSet *s, uint32_t now) {
     if (rmt_tx_wait_all_done(lightChannel, 5) == ESP_OK && rmt_transmit(lightChannel, lightEncoder, wire, sizeof(wire), &cfg) == ESP_OK) sent = color;
 }
 
-#define FULL 1023
-
-static void pwmStart(void) {
-    const ledc_timer_config_t light = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT, .timer_num = LEDC_TIMER_0, .freq_hz = 5000};
+static void buzzerStart(void) {
     const ledc_timer_config_t tone = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT, .timer_num = LEDC_TIMER_1, .freq_hz = 2000};
-    ledc_timer_config(&light);
     ledc_timer_config(&tone);
-    ledc_channel_config_t c = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0, .timer_sel = LEDC_TIMER_0, .gpio_num = CONFIG_HUB_BACKLIGHT_GPIO};
-    ledc_channel_config(&c);
     // The disc hangs between two pins that take turns, which is louder than one pin and ground
-    c.timer_sel = LEDC_TIMER_1;
-    c.channel = LEDC_CHANNEL_1;
-    c.gpio_num = CONFIG_HUB_BUZZER_GPIO;
+    ledc_channel_config_t c = {.speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_1, .timer_sel = LEDC_TIMER_1, .gpio_num = CONFIG_HUB_BUZZER_GPIO};
     ledc_channel_config(&c);
     c.channel = LEDC_CHANNEL_2;
     c.gpio_num = CONFIG_HUB_BUZZER2_GPIO;
     c.duty = FULL + 1;
     c.flags.output_invert = 1;
     ledc_channel_config(&c);
-}
-
-static void pwm(ledc_channel_t channel, uint32_t duty) {
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty);
-    ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
 }
 
 static void tone(uint16_t hz) {
@@ -313,17 +413,6 @@ static void play(uint32_t now) {
     if (at >= count) return tone(0);
     until = now + list[at].ms;
     tone(list[at].hz);
-}
-
-static void backlight(int target) {
-    static int now = 0, set = -1;
-    if (now < target) now += target - now > 8 ? 8 : target - now;
-    if (now > target) now -= now - target > 8 ? 8 : now - target;
-    if (now == set) return;
-    set = now;
-    // Eyes see the lower steps as larger ones
-    const uint32_t duty = now * now * FULL / (255 * 255);
-    pwm(LEDC_CHANNEL_0, now && !duty ? 1 : duty);
 }
 
 // --- the two sensors -------------------------------------------------------------------------------
@@ -460,6 +549,8 @@ static void sensorsRead(void) {
     taskEXIT_CRITICAL(&lock);
 }
 
+#endif
+
 // --- the task --------------------------------------------------------------------------------------
 static void newEpoch(void) {
     taskENTER_CRITICAL(&lock);
@@ -467,14 +558,39 @@ static void newEpoch(void) {
     taskEXIT_CRITICAL(&lock);
 }
 
+#ifdef CONFIG_OEPL_SC01_PLUS
+// The whole picture. It is put together here and goes to the panel at once, or one sees how it is built up
+static uint8_t *frame;
+
+static void showArea(void) {
+    static int top = V2_HUB_HEIGHT, bottom = 0;  // rows that the panel does not have yet
+    if (!frame) return panelArea(area.x, area.y, area.w, area.h, out);
+    for (int i = 0; i < area.h; i++) {
+        memcpy(frame + ((area.y + i) * V2_HUB_WIDTH + area.x) * 2, out + i * area.w * 2, area.w * 2);
+    }
+    if (area.y < top) top = area.y;
+    if (area.y + area.h > bottom) bottom = area.y + area.h;
+    if (area.packed & V2_HUB_HOLD) return;
+    for (int y = top; y < bottom; y += 16) {
+        const int rows = bottom - y < 16 ? bottom - y : 16;
+        memcpy(out, frame + y * V2_HUB_WIDTH * 2, rows * V2_HUB_WIDTH * 2);
+        panelArea(0, y, V2_HUB_WIDTH, rows, out);
+    }
+    top = V2_HUB_HEIGHT;
+    bottom = 0;
+}
+#else
+static void showArea(void) { panelArea(area.x, area.y, area.w, area.h, out); }
+#endif
+
 static void drawArea(void) {
-    size_t have = area.packed, got = V2_HUB_BAND_BYTES;
+    size_t have = area.packed & ~V2_HUB_HOLD, got = V2_HUB_BAND_BYTES;
     tinfl_init(unpacker);
     const tinfl_status status = tinfl_decompress(unpacker, in[!filling], &have, out, out, &got,
                                                  TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
     const bool ok = status == TINFL_STATUS_DONE && got == (size_t) area.w * area.h * 2;
-    if (ok) panelArea(area.x, area.y, area.w, area.h, out);
-    const uint16_t crc = ok ? v2Crc16(out, got) : 0;
+    const uint16_t crc = ok ? ~esp_rom_crc16_be(0, out, got) : 0;  // as v2Crc16, but fast
+    if (ok) showArea();
     taskENTER_CRITICAL(&lock);
     info.areas++;
     info.crc = crc;
@@ -498,7 +614,10 @@ static void loadFlip(bool save) {
 }
 
 static void hubTask(void *arg) {
-    uint32_t touched = 0, sensed = 0;
+    uint32_t touched = 0;
+#ifndef CONFIG_OEPL_SC01_PLUS
+    uint32_t sensed = 0;
+#endif
     int shownLocal = -1;
     bool started = false, running = false;
     for (;;) {
@@ -512,9 +631,12 @@ static void hubTask(void *arg) {
                     ESP_LOGE(TAG, "no bus for the screen");
                     panel = NULL;
                 }
-                pwmStart();
+                backlightStart();
+#ifndef CONFIG_OEPL_SC01_PLUS
+                buzzerStart();
                 lightsStart();
                 sensorsStart();
+#endif
             }
             panelStart();
             touchMissed = 0;
@@ -557,26 +679,28 @@ static void hubTask(void *arg) {
             shownLocal = -1;
         }
         backlight(set.backlight);
+#ifndef CONFIG_OEPL_SC01_PLUS
         lightsShow(&set, now);
         play(now);
-        if (now - touched >= TOUCH_MS) {
-            touched = now;
-            touchRead();
-        }
         if (now - sensed >= SENSOR_MS || !sensed) {
             sensed = now;
             sensorsRead();
+        }
+#endif
+        if (now - touched >= TOUCH_MS) {
+            touched = now;
+            touchRead();
         }
     }
 }
 
 // --- for screen.c ----------------------------------------------------------------------------------
 void hubInit(void) {
-    const gpio_config_t io = {.pin_bit_mask = BIT_OF(CONFIG_HUB_TOUCH_RST_GPIO), .mode = GPIO_MODE_OUTPUT};
+    const gpio_config_t io = {.pin_bit_mask = BIT_OF(TOUCH_RST_GPIO), .mode = GPIO_MODE_OUTPUT};
     gpio_config(&io);
-    gpio_set_level(CONFIG_HUB_TOUCH_RST_GPIO, 0);
+    gpio_set_level(TOUCH_RST_GPIO, 0);
     esp_rom_delay_us(5000);
-    gpio_set_level(CONFIG_HUB_TOUCH_RST_GPIO, 1);  // it answers about 0.3 s later
+    gpio_set_level(TOUCH_RST_GPIO, 1);  // it answers about 0.3 s later
 }
 
 bool hubSearch(i2c_master_bus_handle_t bus) {
@@ -595,6 +719,7 @@ bool hubSearch(i2c_master_bus_handle_t bus) {
 
 bool hubPresent(void) { return answering; }
 bool hubHasPicture(void) { return drawn; }
+bool hubWithoutRadio(void) { return look.flags & V2_HUB_NO_RADIO; }
 
 void hubLocal(const uint8_t *picture) {
     taskENTER_CRITICAL(&lock);
@@ -619,6 +744,9 @@ static bool hubOpen(void) {
     }
     if (!out) out = heap_caps_malloc(V2_HUB_BAND_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!unpacker) unpacker = heap_caps_malloc(sizeof(*unpacker), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#ifdef CONFIG_OEPL_SC01_PLUS
+    if (!frame) frame = heap_caps_calloc(1, V2_HUB_WIDTH * V2_HUB_HEIGHT * 2, MALLOC_CAP_SPIRAM);  // it works without, too
+#endif
     if (!touches) touches = xQueueCreate(8, sizeof(struct v2HubTouch));
     if (!in[0] || !in[1] || !out || !unpacker || !touches) return false;
     if (xTaskCreatePinnedToCore(hubTask, "hub", 4096, NULL, 1, &task, portNUM_PROCESSORS - 1) != pdPASS) return false;
@@ -656,7 +784,7 @@ bool hubRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply
             if (len < sizeof(*d)) {
                 refuse(reply, V2_NAK_BAD_LENGTH);
             } else if (!opened || !d->w || !d->h || d->w > V2_HUB_WIDTH || d->h > V2_HUB_HEIGHT || d->x + d->w > V2_HUB_WIDTH ||
-                       d->y + d->h > V2_HUB_HEIGHT || (uint32_t) d->w * d->h > PIXELS || d->packed > V2_HUB_PACKED_MAX) {
+                       d->y + d->h > V2_HUB_HEIGHT || (uint32_t) d->w * d->h > PIXELS || (d->packed & ~V2_HUB_HOLD) > V2_HUB_PACKED_MAX) {
                 refuse(reply, V2_NAK_INVALID_PARAM);
             } else if (busy) {
                 refuse(reply, V2_NAK_BUSY);

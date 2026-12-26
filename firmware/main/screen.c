@@ -298,7 +298,7 @@ static void screenTask(void *arg) {
         const bool lost = !link && since > LOST_MS;
 #ifdef HAVE_HUB
         if (hubPresent()) {
-            const bool alone = gSubGigWiring != WIRING_OK || lost || !hubHasPicture();
+            const bool alone = (gSubGigWiring != WIRING_OK && !hubWithoutRadio()) || lost || !hubHasPicture();
             if (alone) {
                 rotation = V2_SCREEN_HORIZONTAL;
                 drawLocal(lost, since);

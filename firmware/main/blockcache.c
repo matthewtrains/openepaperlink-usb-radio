@@ -38,7 +38,7 @@ static int pinned = -1;
 void cacheInit(void) {
     slots[0].buf = firstBuf;
     slotCount = 1;
-    while (slotCount < CACHE_MAX_BLOCKS && heap_caps_get_free_size(MALLOC_CAP_8BIT) > CACHE_HEAP_RESERVE + CACHE_BUF_SIZE) {
+    while (slotCount < CACHE_MAX_BLOCKS && heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > CACHE_HEAP_RESERVE + CACHE_BUF_SIZE) {
         uint8_t *buf = malloc(CACHE_BUF_SIZE);
         if (buf == NULL) break;
         slots[slotCount++].buf = buf;

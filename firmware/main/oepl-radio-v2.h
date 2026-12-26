@@ -125,6 +125,7 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_BLE (1 << 9)         // BLE_*
 #define V2_CAP_UPDATE (1 << 10)     // FW_*: new firmware over the cable
 #define V2_CAP_HUB (1 << 11)        // HUB_*. Set with or without the touchscreen connected
+#define V2_CAP_HUB_HOLD (1 << 12)   // V2_HUB_HOLD
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -276,11 +277,14 @@ struct v2HubData {
 
 struct v2HubDraw {
     uint16_t x, y, w, h;
-    uint16_t packed;  // bytes that came with HUB_DATA
+    uint16_t packed;  // bytes that came with HUB_DATA, and V2_HUB_HOLD
 } __attribute__((packed));
+
+#define V2_HUB_HOLD 0x8000  // more areas follow: show them all together, with the last one
 
 #define V2_HUB_FLIP 0x01   // upside down
 #define V2_HUB_PULSE 0x02  // the light bar gets brighter and darker
+#define V2_HUB_NO_RADIO 0x04  // draw although the CC1101 is missing, to try the screen on its own
 
 struct v2HubSet {
     uint8_t flags;

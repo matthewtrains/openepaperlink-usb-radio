@@ -1082,13 +1082,14 @@ function settings() {
 		const warm = h("div", { hidden: true },
 			row("hub_unit", "Temperature in", "", [[1, "Fahrenheit"], [0, "Celsius"]]),
 			row("hub_offset", "Temperature correction", "The case warms the sensor a little", Array.from({ length: 21 }, (_, i) => [i, i ? `-${(i / 2).toFixed(1)} °C, -${(i * 0.9).toFixed(1)} °F` : "None"])));
+		const sound = row("hub_sound", "Sound", "Never at night, unless night is the same as day", [[2, "Alerts and touches"], [1, "Alerts"], [0, "Off"]]);
+		const lights = row("hub_lights", "Light bar", "Green is fine, orange needs a look, red is an alert, blue is sending", yes);
 		const auto = row("hub_auto", "Follow the light in the room", "", yes);
 		const more = h("div", {},
 			row("hub_light", "Brightness", "", [[0, "Low"], [1, "Medium"], [2, "High"]]), auto,
 			row("hub_night", "At night", "Uses the times of the small screen, 10 PM to 7 AM if you never set them. A touch wakes it", [[1, "Dim"], [2, "Turn off"], [0, "Same as by day"]]),
 			row("hub_alerts", "Alerts", "When a tag goes quiet or its battery gets low", yes),
-			row("hub_sound", "Sound", "Never at night, unless night is the same as day", [[2, "Alerts and touches"], [1, "Alerts"], [0, "Off"]]),
-			row("hub_lights", "Light bar", "Green is fine, orange needs a look, red is an alert, blue is sending", yes), warm,
+			sound, lights, warm,
 			row("hub_flip", "Turn the picture", "If it is upside down", [[0, "No"], [1, "Upside down"]]),
 			row("hub_touch", "Mirror the touches", "If it reacts in the wrong place", [[0, "No"], [1, "Left and right"], [2, "Top and bottom"], [3, "Both"]]));
 		const update = () => { more.hidden = !toggle.checked; };
@@ -1098,6 +1099,7 @@ function settings() {
 			h("div", { class: "ruled" }, h("div", { class: "setting" }, h("label", { for: "shub" }, "Use the touchscreen", h("small", {}, "The color screen of the hub")), toggle), more));
 		getJson("sysinfo").then(({ hub }) => {
 			box.hidden = !hub?.found;
+			sound.hidden = lights.hidden = hub?.extras === false;  // a WT32-SC01 Plus has neither
 			warm.hidden = hub?.temperature == null;
 			auto.hidden = hub?.lux == null;
 			if (hub?.found && fields.timezone.value === "UTC0") fields.timezone.value = ownZone() || "UTC0";  // for its clock

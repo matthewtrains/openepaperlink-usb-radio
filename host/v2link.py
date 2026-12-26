@@ -26,8 +26,9 @@ CAP_24GHZ = 1 << 8
 CAP_BLE = 1 << 9
 CAP_UPDATE = 1 << 10
 CAP_HUB = 1 << 11
+CAP_HUB_HOLD = 1 << 12
 SCREEN_ON = 1 << 2
-HUB_FLIP, HUB_PULSE = 1, 2
+HUB_FLIP, HUB_PULSE, HUB_NO_RADIO = 1, 2, 4
 HUB_BAND, HUB_PACKED_MAX = 480 * 16, 8192  # pixels in one area at most, and bytes once it is packed
 NAK_NAMES = {1: "unknown type", 2: "bad length", 3: "invalid parameter", 4: "no free slot",
              5: "no cache space", 6: "busy"}
@@ -336,16 +337,17 @@ class Radio:
     def hub_info(self) -> HubInfo:
         return HubInfo.parse(self.request(HUB_INFO)[1])
 
-    def hub_draw(self, x: int, y: int, w: int, h: int, pixels: bytes) -> None:
-        """An area of the color screen: at most HUB_BAND pixels of 2 bytes, the high one first."""
+    def hub_draw(self, x: int, y: int, w: int, h: int, pixels: bytes, hold: bool = False) -> None:
+        """An area of the color screen: at most HUB_BAND pixels of 2 bytes, the high one first.
+        hold: it is shown together with the next one, if the radio can do that."""
         packed = zlib.compress(pixels, 6)
         if len(packed) > HUB_PACKED_MAX:  # colorful: in two halves
             if h > 1:
                 parts = (x, y, w, h // 2, pixels[:w * (h // 2) * 2]), (x, y + h // 2, w, h - h // 2, pixels[w * (h // 2) * 2:])
             else:
                 parts = (x, y, w // 2, 1, pixels[:w // 2 * 2]), (x + w // 2, y, w - w // 2, 1, pixels[w // 2 * 2:])
-            for part in parts:
-                self.hub_draw(*part)
+            self.hub_draw(*parts[0], True)
+            self.hub_draw(*parts[1], hold)
             return
         chunks = [(HUB_DATA, struct.pack("<H", i) + packed[i:i + CHUNK_MAX]) for i in range(0, len(packed), CHUNK_MAX)]
         for i in range(0, len(chunks), CHUNK_WINDOW):
@@ -353,7 +355,7 @@ class Radio:
         end = time.monotonic() + 1
         while True:
             try:
-                self.request(HUB_DRAW, struct.pack("<HHHHH", x, y, w, h, len(packed)))
+                self.request(HUB_DRAW, struct.pack("<HHHHH", x, y, w, h, len(packed) | (0x8000 if hold and self.caps & CAP_HUB_HOLD else 0)))
                 return
             except Busy:  # still drawing the one before, which takes a few milliseconds
                 if time.monotonic() > end:

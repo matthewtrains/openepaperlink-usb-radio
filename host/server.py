@@ -82,7 +82,7 @@ def newest_firmware(running: str) -> tuple[int, bytes]:
     """The firmware that came with this server for the same kind of board, such as "usb" for "41-usb"."""
     kind = running.partition("-")[2]
     try:
-        image = (WWW / "firmware" / f"{kind}.bin").read_bytes() if kind in ("usb", "uart", "c6") else b""
+        image = (WWW / "firmware" / f"{kind}.bin").read_bytes() if kind in ("usb", "uart", "c6", "sc01") else b""
     except OSError:
         return 0, b""
     number, _, its_kind = image[48:80].split(b"\0")[0].decode("ascii", "replace").partition("-")
@@ -269,9 +269,9 @@ class Server:
         """The hub's touchscreen and sensors, such as for a REST sensor in Home Assistant."""
         found = next((r.hub for r in self.radios() if r.hub.found == "yes"), None)
         if not found:
-            return {"found": False, "temperature": None, "humidity": None, "lux": None}
+            return {"found": False, "extras": True, "temperature": None, "humidity": None, "lux": None}
         warm = found.temperature
-        return {"found": True, "temperature": None if warm is None else round(warm, 1), "humidity": found.humidity, "lux": found.lux}
+        return {"found": True, "extras": found.extras, "temperature": None if warm is None else round(warm, 1), "humidity": found.humidity, "lux": found.lux}
 
     def config(self) -> dict:
         channel = self.radio.channel if self.radio else self.store.config.get("subghzchannel", 0)

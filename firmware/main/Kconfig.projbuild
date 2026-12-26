@@ -9,6 +9,13 @@ menu "OEPL USB radio"
       bool "UART0 (boards that only have a USB-serial chip)"
   endchoice
 
+  config OEPL_SC01_PLUS
+    bool "For a WT32-SC01 Plus, see the folder hub-sc01"
+    depends on IDF_TARGET_ESP32S3
+    default n
+    help
+      A board with its own touchscreen. The CC1101 goes on its I/O plug, which has exactly enough pins.
+
   config OEPL_ALLOW_LIST_ONLY
     bool "Only ever answer tags on the allow-list"
     default n
@@ -60,11 +67,13 @@ menu "OEPL USB radio"
       int "GDO0"
       range 0 48
       default 5 if IDF_TARGET_ESP32C6
+      default 14 if OEPL_SC01_PLUS
       default 5
     config GDO2_GPIO
       int "GDO2"
       range 0 48
       default 6 if IDF_TARGET_ESP32C6
+      default 21 if OEPL_SC01_PLUS
       default 6
   endmenu
 
@@ -73,17 +82,19 @@ menu "OEPL USB radio"
       int "SDA"
       range 0 48
       default 19 if IDF_TARGET_ESP32C6
+      default 6 if OEPL_SC01_PLUS
       default 2
     config SCREEN_SCL_GPIO
       int "SCL"
       range 0 48
       default 20 if IDF_TARGET_ESP32C6
+      default 5 if OEPL_SC01_PLUS
       default 1
   endmenu
 
   # Its touch controller is on the pins of the small screen
   menu "Hub wiring (optional color touchscreen, see the folder hub)"
-    depends on IDF_TARGET_ESP32S3
+    depends on IDF_TARGET_ESP32S3 && !OEPL_SC01_PLUS
     config HUB_TOUCH_RST_GPIO
       int "CTP_RST of the touchscreen"
       range 0 48
