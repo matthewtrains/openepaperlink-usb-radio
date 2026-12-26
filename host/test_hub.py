@@ -25,8 +25,9 @@ logging.disable(logging.CRITICAL)
 
 
 class FakeHub(FakeSite):
-    def __init__(self, tags=(A, B), present=True, lux=0xFFFF, temperature=-0x8000, humidity=0, busy_every=0, hold=True):
-        super().__init__(tags, caps=0x4F | v2.CAP_HUB | (v2.CAP_HUB_HOLD if hold else 0))
+    def __init__(self, tags=(A, B), present=True, lux=0xFFFF, temperature=-0x8000, humidity=0, busy_every=0, hold=True, stats=False):
+        super().__init__(tags, caps=0x4F | v2.CAP_HUB | (v2.CAP_HUB_HOLD if hold else 0) | (v2.CAP_HUB_STATS if stats else 0))
+        self.us, self.idle = 2 ** 32 - 3_000_000, [0, 2 ** 32 - 1_000_000]  # they start over at 0 during the test
         self.hidden, self.shows = {}, 0
         self.present, self.sensors, self.busy_every = present, (lux, temperature, humidity), busy_every
         self.epoch, self.areas, self.draws, self.bytes = 1, 0, 0, 0
@@ -35,12 +36,17 @@ class FakeHub(FakeSite):
         self.sets, self.beeps = [], []
 
     def handle(self, ftype, seq, flags, payload):
-        if flags & v2.FLAG_RESPONSE or not v2.HUB_INFO <= ftype <= v2.HUB_BEEP:
+        if flags & v2.FLAG_RESPONSE or not v2.HUB_INFO <= ftype <= v2.HUB_STATS:
             return super().handle(ftype, seq, flags, payload)
         if seq != self.last_seq:
             kind, reply = v2.ACK, b""
             if ftype == v2.HUB_INFO:
                 reply = struct.pack("<BBHhBBBH", self.present, self.epoch, *self.sensors, 0, self.areas & 255, 0)
+            elif ftype == v2.HUB_STATS:
+                assert self.caps & v2.CAP_HUB_STATS
+                reply = struct.pack("<8I4H", self.us, *self.idle, 300 * 1024, 60 * 1024, 48 * 1024, 2 ** 21, 2 ** 21 - 307200, 100, 40, 3000, 900)
+                self.us = (self.us + 2_000_000) % 2 ** 32
+                self.idle = [(i + n) % 2 ** 32 for i, n in zip(self.idle, (1_900_000, 1_000_000))]
             elif ftype == v2.HUB_DATA:
                 at = struct.unpack_from("<H", payload)[0]
                 assert at + len(payload) - 2 <= 8192 and len(payload) <= 242
@@ -289,6 +295,25 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.site.finger(1, 200, 250)  # a swipe goes the other way
         self.site.finger(0, 200, 100)
         await self.until(lambda: self.hub.at == 1)
+
+    async def test_debug_page(self):
+        with mock.patch.object(hub, "INFO_S", 0.05):
+            await self.start(tags=(), stats=True)
+            await self.tap("go", "settings", "settings")
+            await self.tap("go", "debug", "debug")
+            await self.until(lambda: len(self.hub.load) == hub.LOAD)
+            self.assertEqual(set(self.hub.load), {(5, 50)})
+            self.hub.touched = time.monotonic() - 999  # it stays, to be watched
+            await asyncio.sleep(0.6)
+            self.assertEqual(self.hub.page, "debug")
+            await self.until(self.is_shown)
+            await self.tap("back", page="settings")
+            await self.tap("back", page="home")
+
+    async def test_no_debug_page_without_numbers(self):
+        await self.start(tags=())
+        await self.tap("go", "settings", "settings")
+        self.assertNotIn("debug", [b.arg for b in self.hub.buttons])
 
     async def test_without_a_touchscreen(self):
         await self.start(present=False)

@@ -4,6 +4,7 @@ hub-sc01) has the same screen without those, and is the only one tried on real p
 
 from __future__ import annotations
 
+import collections
 import functools
 import logging
 import pathlib
@@ -33,6 +34,7 @@ FRAME_S = 0.25
 DRAW_S = 0.025  # for areas in a row, before it looks after the tags again
 ROWS = 5  # in a list
 SWIPE = 40
+LOAD = 60  # measurements in the debug page's graphs, one every INFO_S
 
 BACK, BAR, CARD, LINE = "#151817", "#0c0f0d", "#262a28", "#333835"
 INK, SOFT = "#f1f2ef", "#b3b7b2"
@@ -149,6 +151,8 @@ class Hub:
     def restart(self) -> None:
         """A radio that just connected shows nothing of ours."""
         self.found = ""
+        self.stats: v2.HubStats | None = None  # how busy the radio is, if it can tell
+        self.load: collections.deque[tuple[int, int]] = collections.deque(maxlen=LOAD)
         self.sent: Image.Image | None = None  # what is on the panel
         self.frame: Image.Image | None = None  # what is to be there
         self.todo: list[tuple[int, int, int, int]] = []
@@ -317,7 +321,11 @@ class Hub:
                 rows += [("At night", "hub_night", ("Same", "Dim", "Off")), ("Picture", "hub_flip", ("Normal", "Turned"))]
             rows.append(("Alerts", "hub_alerts", ("Off", "On")))
             return ("settings", head, tuple((*row, self.setting(row[1])) for row in rows),
-                    self._indoor(), self.humidity, small.channel)
+                    self._indoor(), self.humidity, small.channel, self.stats is not None)
+        if self.page == "debug" and self.stats:
+            s = self.stats
+            return ("debug", head, tuple(self.load), (s.ram, s.ram_free, s.ram_lowest), (s.extra, s.extra_free),
+                    (s.pictures_kb, s.pictures_used_kb))
         heard = [m for m in tags if tags[m].get("seen")]
         latest = sorted((m for m in tags if self._version(m)), key=lambda m: -tags[m].get("sent_at", 0))[:3]
         day = screen.holiday(self.store.config, now)
@@ -448,7 +456,7 @@ class Hub:
             c.text(100, y + 28, text, 20, AMBER if bad else INK, width=right - 100)
             c.draw.line((0, y + 55, right + 6 if count > ROWS else WIDTH, y + 55), fill=LINE)
 
-    def _settings(self, c: Canvas, head, rows, indoor, humidity, channel) -> None:
+    def _settings(self, c: Canvas, head, rows, indoor, humidity, channel, debug) -> None:
         self._bar(c, head, "Settings")
         for i, (word, key, names, value) in enumerate(rows):
             y = 48 + 56 * i
@@ -458,7 +466,42 @@ class Hub:
                 on = n == value
                 c.button((154 + width * n, y, 154 + width * (n + 1) - 6, y + 46), name, "set", f"{key} {n}", ORANGE if on else CARD, "#1a0d03" if on else INK, 19)
         facts = [f"Channel {channel}" if channel else "Radio off"] + ([f"{indoor} and {humidity}% humidity in here"] if indoor else [])
-        c.text(16, 294, "    ".join(facts), 17, SOFT, width=450)
+        c.text(16, 294, "    ".join(facts), 17, SOFT, width=340 if debug else 450)
+        if debug:
+            c.button((362, 274, 460, 312), "Debug", "go", "debug", size=19)
+
+    def _debug(self, c: Canvas, head, load, ram, extra, pictures) -> None:
+        self._bar(c, head, "Debug")
+        for core, job in enumerate(("radio and USB", "touchscreen")):
+            x = 14 + 230 * core
+            c.draw.rounded_rectangle((x, 48, x + 222, 166), 9, fill=CARD)
+            c.text(x + 12, 67, f"Core {core + 1}", 19)
+            c.text(x + 12, 90, job, 16, SOFT)
+            busy = load[-1][core] if load else 0
+            c.text(x + 210, 78, f"{busy}%" if load else "-", 34, AMBER if busy >= 80 else INK, "r")
+            top, bottom = 108, 156  # 100% and 0%
+            c.draw.rectangle((x + 12, top, x + 210, bottom), fill=BAR)
+            line = [(x + 210 - round(198 * (len(load) - 1 - i) / (LOAD - 1)), bottom - 1 - (bottom - top - 2) * both[core] // 100)
+                    for i, both in enumerate(load)]
+            if len(line) > 1:
+                c.draw.polygon([(line[0][0], bottom), *line, (line[-1][0], bottom)], fill="#1f4a2f")
+                c.draw.line(line, fill=GREEN, width=2)
+        kb = lambda size: f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{size // 1024} KB"
+        kept = pictures[0] * 1024
+        rows = [("RAM", f"{kb(ram[1])} free of {kb(ram[0])}, lowest {kb(ram[2])}", ram[0], (ram[0] - ram[1] - kept, GREEN), (kept, "#4aa3ff")),
+                ("Extra RAM", f"{kb(extra[1])} free of {kb(extra[0])}" if extra[0] else "none", extra[0], (extra[0] - extra[1], GREEN)),
+                ("Tag pictures", f"{pictures[1]} of {pictures[0]} KB of the RAM in use", kept, (pictures[1] * 1024, "#4aa3ff"))]
+        for i, (word, value, total, *parts) in enumerate(rows):
+            y = 187 + 46 * i
+            c.text(16, y, word, 19)
+            c.text(464, y, value, 17, SOFT, "r")
+            c.draw.rectangle((16, y + 14, 464, y + 21), fill=CARD)
+            x = 16
+            for size, color in parts:
+                end = x + (448 * size // total if total else 0)
+                if end > x:
+                    c.draw.rectangle((x, y + 14, end, y + 21), fill=color)
+                x = end
 
     def _alert(self, c: Canvas, mac, kind, name, seen, since, battery, count, clock) -> None:
         c.draw.rectangle((0, 0, WIDTH, HEIGHT), fill=RED)
@@ -483,7 +526,7 @@ class Hub:
             canvas = Canvas(self.pressed)
             (name, *rest), _ = model
             {"home": self._home, "tags": self._list, "tag": self._tag, "activity": self._activity,
-             "settings": self._settings, "alert": self._alert}[name](canvas, *rest)
+             "settings": self._settings, "debug": self._debug, "alert": self._alert}[name](canvas, *rest)
         self.model, self.frame, self.buttons = model, canvas.image, canvas.buttons
         self._compare()
 
@@ -546,7 +589,10 @@ class Hub:
         if action == "go":
             self.go(arg)
         elif action == "back":
-            self.go("tags", at=self.came) if self.page == "tag" and self.came is not None else self.go("home")
+            if self.page == "debug":
+                self.go("settings")
+            else:
+                self.go("tags", at=self.came) if self.page == "tag" and self.came is not None else self.go("home")
         elif action == "next":
             count = self.model[0][-1]
             self.at = (self.at + 1) % -(-count // ROWS)
@@ -593,6 +639,10 @@ class Hub:
             if info.present and info.epoch != self.epoch:  # it has started, or drew something by itself
                 self.epoch, self.sent, self.held, self.model, self.set = info.epoch, None, None, None, None
             self.found = "yes" if info.present else "no"
+            if radio.caps & v2.CAP_HUB_STATS:
+                before, self.stats = self.stats, radio.hub_stats()
+                if before:
+                    self.load.append(self.stats.busy(before))
             self.lux, self.humidity = info.lux, info.humidity
             self.temperature = None if info.temperature is None else info.temperature - self.setting("hub_offset") / 2
             return
@@ -628,7 +678,7 @@ class Hub:
             if sending and (now > sending["until"] or sending["mac"] not in self.store.tags):
                 self.small.sending = None
             self._watch(now)
-        if self.page != "home" and time.monotonic() - self.touched > HOME_AFTER_S:
+        if self.page not in ("home", "debug") and time.monotonic() - self.touched > HOME_AFTER_S:
             self.go("home")
         flags, color = self._lights(now)
         flags |= (v2.HUB_FLIP if self.setting("hub_flip") else 0) | (v2.HUB_NO_RADIO if self.without_radio else 0)

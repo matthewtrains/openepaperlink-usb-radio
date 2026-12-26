@@ -11,7 +11,7 @@ from dataclasses import dataclass
 HELLO, HEARTBEAT, SET_CONFIG, SET_PENDING, CANCEL_PENDING, DATA_CHUNK = 1, 2, 3, 4, 5, 6
 GET_STATS, ALLOW_CLEAR, ALLOW_ADD = 8, 9, 10
 SCREEN_DATA, SCREEN_SHOW, SCREEN_READ = 0x20, 0x21, 0x22
-HUB_INFO, HUB_DATA, HUB_DRAW, HUB_SET, HUB_BEEP = 0x24, 0x25, 0x26, 0x27, 0x28
+HUB_INFO, HUB_DATA, HUB_DRAW, HUB_SET, HUB_BEEP, HUB_STATS = 0x24, 0x25, 0x26, 0x27, 0x28, 0x29
 BLE_SCAN, BLE_CONNECT, BLE_WRITE, BLE_DISCONNECT = 0x30, 0x31, 0x32, 0x33
 FW_INFO, FW_BEGIN, FW_DATA, FW_END, FW_KEEP = 0x38, 0x39, 0x3A, 0x3B, 0x3C
 CHECKIN, DATA_NEEDED, BLOCK_SERVED, XFER_COMPLETE, XFER_TIMEOUT = 0x40, 0x41, 0x42, 0x43, 0x44
@@ -27,6 +27,7 @@ CAP_BLE = 1 << 9
 CAP_UPDATE = 1 << 10
 CAP_HUB = 1 << 11
 CAP_HUB_HOLD = 1 << 12
+CAP_HUB_STATS = 1 << 13
 SCREEN_ON = 1 << 2
 HUB_FLIP, HUB_PULSE, HUB_NO_RADIO = 1, 2, 4
 HUB_BAND, HUB_PACKED_MAX = 480 * 16, 8192  # pixels in one area at most, and bytes once it is packed
@@ -147,6 +148,29 @@ class HubInfo:
         warm = temperature != -0x8000
         return cls(bool(present), epoch, None if lux == 0xFFFF else lux, temperature / 100 if warm else None,
                    humidity if warm else None, bad, areas, crc)
+
+
+@dataclass
+class HubStats:
+    """How full and how busy the radio is. Sizes in bytes."""
+    us: int  # these three start over at 0 after 2 ** 32
+    idle0: int
+    idle1: int
+    ram: int
+    ram_free: int
+    ram_lowest: int
+    extra: int
+    extra_free: int
+    pictures_kb: int
+    pictures_used_kb: int
+    main_stack: int
+    hub_stack: int
+
+    def busy(self, before: "HubStats") -> tuple[int, int]:
+        """Percent of the time since then, for each core."""
+        time_us = (self.us - before.us) % 2 ** 32 or 1
+        return tuple(max(0, min(100, round(100 - 100 * ((now - then) % 2 ** 32) / time_us)))
+                     for now, then in ((self.idle0, before.idle0), (self.idle1, before.idle1)))
 
 
 @dataclass
@@ -336,6 +360,9 @@ class Radio:
 
     def hub_info(self) -> HubInfo:
         return HubInfo.parse(self.request(HUB_INFO)[1])
+
+    def hub_stats(self) -> HubStats:
+        return HubStats(*struct.unpack("<8I4H", self.request(HUB_STATS)[1][:40]))
 
     def hub_draw(self, x: int, y: int, w: int, h: int, pixels: bytes, hold: bool = False) -> None:
         """An area of the color screen: at most HUB_BAND pixels of 2 bytes, the high one first.

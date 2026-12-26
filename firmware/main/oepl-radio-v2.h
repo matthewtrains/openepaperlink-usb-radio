@@ -70,6 +70,7 @@ enum v2Type {  // values for v2Header.type
     V2_HUB_DRAW = 0x26,
     V2_HUB_SET = 0x27,
     V2_HUB_BEEP = 0x28,
+    V2_HUB_STATS = 0x29,  // see V2_CAP_HUB_STATS
     // only the USB radio, see V2_CAP_BLE
     V2_BLE_SCAN = 0x30,
     V2_BLE_CONNECT = 0x31,
@@ -126,6 +127,7 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_UPDATE (1 << 10)     // FW_*: new firmware over the cable
 #define V2_CAP_HUB (1 << 11)        // HUB_*. Set with or without the touchscreen connected
 #define V2_CAP_HUB_HOLD (1 << 12)   // V2_HUB_HOLD
+#define V2_CAP_HUB_STATS (1 << 13)  // HUB_STATS
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -297,6 +299,16 @@ struct v2HubSet {
 struct v2HubNote {
     uint16_t hz;  // 0 = a pause
     uint16_t ms;
+} __attribute__((packed));
+
+// HUB_STATS is answered with ACK and this: how full and how busy the radio is. Sizes in bytes
+struct v2HubStats {
+    uint32_t us;           // since the start, starting over at 0 like the next two
+    uint32_t idleUs[2];    // of it, how long each core had nothing to do
+    uint32_t ram, ramFree, ramLowest;  // inside the chip; the lowest that was ever free
+    uint32_t extra, extraFree;         // PSRAM; 0 without it
+    uint16_t picturesKb, picturesUsedKb;  // the part of the RAM set aside for tag pictures
+    uint16_t mainStack, hubStack;  // that was never used
 } __attribute__((packed));
 
 // Event

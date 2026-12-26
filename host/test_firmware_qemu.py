@@ -269,7 +269,18 @@ class Sc01(Firmware):
     def test_a_kind_of_board(self):
         self.assertEqual(self.radio.firmware(), ("44-sc01", False))
 
-    def test_w_screen_without_a_radio(self):
+    def test_stats(self):
+        """No more than a check that they make sense: the emulator's speed says nothing about real parts."""
+        self.assertTrue(self.radio.caps & v2.CAP_HUB_STATS)
+        before = self.radio.hub_stats()
+        time.sleep(1)
+        s = self.radio.hub_stats()
+        self.assertGreater((s.us - before.us) % 2 ** 32, 300_000)
+        self.assertLess(max(s.busy(before)), 90)
+        self.assertTrue(0 < s.ram_lowest <= s.ram_free < s.ram < 512 * 1024, s)
+        self.assertTrue(s.pictures_kb * 1024 < s.ram and s.main_stack > 500, s)
+
+    def test_xx_screen_without_a_radio(self):  # after x, which counts from 0, and before y, which fakes a CC1101
         """With its CC1101 missing it shows an error, unless the computer says that it knows."""
         for flags, own in ((0, 1), (v2.HUB_NO_RADIO, 0)):
             self.radio.hub_set(flags, 200, (0, 0, 0))

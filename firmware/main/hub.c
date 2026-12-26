@@ -816,6 +816,27 @@ bool hubRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2Reply
             newNotes = true;
             taskEXIT_CRITICAL(&lock);
             return true;
+#ifdef CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        case V2_HUB_STATS: {
+            const uint32_t chip = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+            const struct v2HubStats s = {
+                .us = portGET_RUN_TIME_COUNTER_VALUE(),
+                .idleUs = {ulTaskGetIdleRunTimeCounterForCore(0), ulTaskGetIdleRunTimeCounterForCore(1)},
+                .ram = heap_caps_get_total_size(chip),
+                .ramFree = heap_caps_get_free_size(chip),
+                .ramLowest = heap_caps_get_minimum_free_size(chip),
+                .extra = heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
+                .extraFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                .picturesKb = cacheKb(),
+                .picturesUsedKb = cacheUsedKb(),
+                .mainStack = uxTaskGetStackHighWaterMark(NULL),
+                .hubStack = task ? uxTaskGetStackHighWaterMark(task) : 0,
+            };
+            memcpy(reply->data, &s, sizeof(s));
+            reply->len = sizeof(s);
+            return true;
+        }
+#endif
     }
     return false;
 }

@@ -124,3 +124,5 @@ The board's microSD slot is not needed, and cannot be reached with the case clos
 
 Plug it into the server like the normal one. It needs a server version that knows this board (newer than 1.9.0). Without the CC1101
 the screen says "Radio error", which is right. [The hub's instructions](../hub/README.md#5-use-it) explain the pages.
+
+**Settings, Debug** on the screen shows how busy the two processor cores are over the last two minutes, and how much memory is in use.

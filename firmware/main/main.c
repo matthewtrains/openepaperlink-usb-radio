@@ -319,6 +319,9 @@ static uint16_t radioCaps() {
     caps |= V2_CAP_HUB;
 #ifdef CONFIG_OEPL_SC01_PLUS
     caps |= V2_CAP_HUB_HOLD;
+#ifdef CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    caps |= V2_CAP_HUB_STATS;
+#endif
 #endif
 #endif
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
