@@ -1,0 +1,116 @@
+partdown 2
+part "Case" {
+  material "PETG"
+  color "#ece6da"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+
+  // The case lies on its back here: x to the right and y up as seen from the front, z toward the viewer.
+  // rough: the display's sizes come from its maker's 92 x 60 mm and a straight photo of its back. Not measured on a real one
+  param disp_x: length = 92 in 91..93 "Display width"
+  param disp_y: length = 60 in 59..61 "Display height"
+  param disp_t: length = 10 in 9..12 "Display thickness with its four posts"
+  param post_x1: length = -35.8 in -37..-34 "Left posts, from the middle"
+  param post_x2: length = 39.3 in 38..41 "Right posts, from the middle"
+  param post_y: length = 25.7 in 25..27 "Posts, up and down from the middle"
+  param usb_y: length = 15.2 in 12..18 "USB port, up from the middle"
+  param gap: length = 0.4 in 0.2..0.8 "Gap round the display"
+  param wall: length = 2.6 in 2..3.2 "Wall"
+  param deep: length = 44 in 42..60 "Depth"
+  param lean: angle = 15 in 5..25 "How far it leans back on its stand"
+  // The radio has the sizes used in the ESP32-S3 case, which was printed and fits
+  param radio_l: length = 28.7 in 24..30 "Radio board length"
+  param radio_w: length = 20.5 in 16..21 "Radio board width"
+  param play: length = 1 in 0.4..2 "Room around the radio"
+  param plug_h: length = 14 in 10..15 "Dupont plug length"
+  param pins_h: length = 2.5 in 1.5..4 "Pin strip height"
+  param pilot: length = 2.6 in 2.4..2.9 "Holes that the M3 screws cut their thread in"
+
+  let pcb = 1.6
+  let s = tan(lean)
+  let width = disp_x + 2 * gap + 2 * wall
+  let height = disp_y + 2 * gap + 2 * wall
+  let cy = height / 2
+  let in_x = width / 2 - wall
+  let in_top = height - wall
+  let floor_z = wall
+  // The display's glass, a little behind the rim, and the ends of its posts
+  let glass_z = deep - 0.4
+  let post_z = glass_z - disp_t
+  let seat_t = 3
+  let posts_at = [[post_x1, cy - post_y], [post_x2, cy - post_y], [post_x1, cy + post_y], [post_x2, cy + post_y]]
+  // The radio lies upside down, its antenna end up
+  let radio_x = 22
+  let radio_top = in_top - 7.6
+  let radio_low = radio_top - radio_l - play
+  let radio_rail = floor_z + 4
+  let mast_z = 9.4
+  let boss = 1.6
+
+  sketch outside on xy(0) { outline = rect(width, height, center: [0, cy], corner: 5) }
+  body = extrude(outside, deep)
+  back_edge = chamfer(edges(body.bottom), 1.2)
+  front_edge = chamfer(edges(body.top), 1.2)
+  sketch room_shape on xy(deep) { room = rect(2 * in_x, height - 2 * wall, center: [0, cy], corner: 2.4) }
+  room = cut(room_shape, depth: deep - floor_z)
+
+  // Four columns that the display's posts stand on, each joined to the wall beside it
+  sketch columns_shape on xy(floor_z - 0.2) {
+    low = rect(9, post_y * -1 + cy + 0.2 - wall + 0.4, center: [post_x1, (cy - post_y + wall - 0.2) / 2]) + rect(9, cy - post_y + 0.2 - wall + 0.4, center: [post_x2, (cy - post_y + wall - 0.2) / 2])
+    high = rect(9, in_top - cy - post_y + 0.6, center: [post_x1, (cy + post_y + in_top + 0.2) / 2]) + rect(9, in_top - cy - post_y + 0.6, center: [post_x2, (cy + post_y + in_top + 0.2) / 2])
+    all = repeat(circle(d: 9), at: posts_at) + low + high
+  }
+  columns = extrude(columns_shape, post_z - floor_z + 0.2)
+  // The screws go in from the back, down a well, into the display's posts
+  sketch wells_shape on xy(post_z - seat_t) { wells = repeat(circle(d: 5.8), at: posts_at) }
+  wells = cut(wells_shape, depth: post_z)
+  sketch post_holes_shape on xy(post_z + 0.2) { post_holes = repeat(circle(d: 3), at: posts_at) }
+  post_holes = cut(post_holes_shape, depth: seat_t + 0.6)
+
+  // Opening for the USB plug, on the left as seen from the front
+  sketch usb_shape on yz(-in_x + 0.5) { usb = rect(16, 11, center: [cy + usb_y, glass_z - 8.5], corner: 3) }
+  usb = cut(usb_shape, depth: wall + 2)
+
+  // Seat for the radio, and a block for its holding tab
+  let seat_w = radio_w + play * 0.8
+  sketch seat_block_shape on xy(floor_z - 0.2) {
+    all = rect(seat_w + 3.2, radio_top - radio_low + 3.2, center: [radio_x - 0.8, (radio_top + radio_low) / 2 - 0.8])
+    block = rect(9, 10, center: [radio_x - seat_w / 2 - 4.5, (radio_top + radio_low) / 2 + 2])
+    under = rect(radio_w - 2.4, 60, center: [radio_x, radio_top - 10])
+    outline = all + block - under
+  }
+  seat_block = extrude(seat_block_shape, radio_rail + pcb - floor_z + 0.2)
+  sketch seat_shape on xy(radio_rail + 5) { seat = rect(seat_w, radio_top - radio_low, center: [radio_x, (radio_top + radio_low) / 2]) }
+  seat = cut(seat_shape, depth: 5)
+  radio_screw = hole(seat_block.top, at: [radio_x - seat_w / 2 - 4.7, (radio_top + radio_low) / 2 + 2], d: pilot, depth: 6.4)
+
+  // Where the antenna holder goes in from above: a cone, then a keyhole that its two ears turn behind
+  sketch boss_shape on xz(-in_top) { boss = rect(18, mast_z + 9 - 1, center: [radio_x, (mast_z + 9 + 1) / 2]) }
+  mast_boss = extrude(boss_shape, boss)
+  sketch cone_shape on xy(mast_z) { half = polygon([[radio_x, height + 0.2], [radio_x + 6.9, height + 0.2], [radio_x + 6.9, height], [radio_x + 4.5, height - 2.4], [radio_x + 4.5, in_top - boss - 1], [radio_x, in_top - boss - 1]]) }
+  cone = cut(cone_shape, axis: y, at: radio_x)
+  sketch key_shape on xz(-in_top + boss + 0.2) { key = rect(3.8, 13.4, center: [radio_x, mast_z]) }
+  key = cut(key_shape, depth: 10)
+
+  // Blocks on the bottom, which the stand is screwed to from below
+  let stand_x = 24
+  let stand_z = 20
+  sketch blocks_shape on xy(floor_z - 0.2) { blocks = rect(10, 6.4, center: [stand_x, wall + 3]) + rect(10, 6.4, center: [-stand_x, wall + 3]) }
+  blocks = extrude(blocks_shape, stand_z + 6 - floor_z)
+  frame stand_right = place(origin: [stand_x, 0, stand_z], z: [0, -1, 0], x: [1, 0, 0])
+  frame stand_left = place(origin: [-stand_x, 0, stand_z], z: [0, -1, 0], x: [1, 0, 0])
+  stand_screw = hole(stand_right, at: [0, 0], d: pilot, depth: 6.5)
+  stand_screw_2 = hole(stand_left, at: [0, 0], d: pilot, depth: 6.5)
+
+  // Air: in through the back, out at the top
+  sketch back_slots_shape on xy(floor_z + 0.1) { slots = repeat(slot(from: [0, -10], to: [0, 10], width: 2.2), at: row(from: [-37, cy], to: [-10, cy], count: 7)) }
+  back_slots = cut(back_slots_shape, depth: wall + 0.4)
+  sketch top_slots_shape on xz(-in_top + 0.2) { slots = repeat(slot(from: [0, 10], to: [0, 26], width: 2.2), at: row(from: [-26.5, 0], to: [-4, 0], count: 6)) }
+  top_slots = cut(top_slots_shape, depth: wall + 0.4)
+
+  check min_wall >= 0.8
+  frame print_bed = place(body.bottom, at: [0, cy])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  let foot_t = 4
+  frame stand = place(origin: [0, -foot_t - s * deep / 2, deep / 2], z: [0, cos(lean), sin(lean)], x: [1, 0, 0])
+}

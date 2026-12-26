@@ -1,0 +1,21 @@
+partdown 2
+part "Plugs" {
+  use b = part("shell.part")
+  material "Nylon" (density: 0.0011 g/mm3)
+  mass 6 g
+  color "#2b2f34"
+  bought
+  designation ""
+  // The plastic ends of the wires on the radio and on the display, and the USB cable's plug
+  let plug = formula(is: rect(2.5, 2.5) - rect(1, 1))
+  let top = b.glass_z - 6.5 - 4
+  sketch radio_plan on xy(b.radio_rail + b.pcb + b.pins_h) { plugs = repeat(plug(), at: grid(center: [b.radio_x, b.radio_low + b.play / 2 + 3.85], count: [4, 2], step: [2.54, 2.54])) }
+  radio_plugs = extrude(radio_plan, b.plug_h)
+  sketch small_plan on xy(top - 0.1) { small = rect(11.5, 3.4, center: [22.9, b.cy - 17.6]) + rect(10.3, 3.4, center: [6.5, b.cy - 17.6]) }
+  small_plugs = extrude(small_plan, 1.5, down: true)
+  sketch usb_plan on yz(-26.9) { usb = rect(11.5, 6.5, center: [b.cy + b.usb_y, b.glass_z - 8.1], corner: 2) }
+  usb_plug = extrude(usb_plan, 25, down: true)
+  color small_plugs "#f2efe6"
+  color usb_plug "#e8e8e8"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

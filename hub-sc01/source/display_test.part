@@ -1,0 +1,21 @@
+partdown 2
+part "Display fit test" {
+  use b = part("shell.part")
+  material "PLA"
+  color "#9fb4a8"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // The front end of the case on its own: rim, USB opening and the four screw holes
+  let z0 = b.post_z - 2
+  sketch outside on xy(z0) { outline = rect(b.width, b.height, center: [0, b.cy], corner: 5) - rect(60, 38, center: [1.8, b.cy], corner: 3) }
+  body = extrude(outside, b.deep - z0)
+  front_edge = chamfer(edges(body.top), 1)
+  sketch room_shape on xy(b.deep + 1) { room = rect(2 * b.in_x, b.height - 2 * b.wall, center: [0, b.cy], corner: 2.4) }
+  room = cut(room_shape, depth: b.deep + 1 - b.post_z)
+  sketch holes_shape on xy(b.post_z + 1) { holes = repeat(circle(d: 3), at: b.posts_at) }
+  holes = cut(holes_shape, depth: 5)
+  sketch usb_shape on yz(-b.in_x + 0.5) { usb = rect(16, 11, center: [b.cy + b.usb_y, b.glass_z - 8.5], corner: 3) }
+  usb = cut(usb_shape, depth: b.wall + 2)
+  frame print_bed = place(body.bottom, at: [0, b.cy])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

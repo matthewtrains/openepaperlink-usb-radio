@@ -271,6 +271,25 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         await self.tap("go", "settings", "settings")
         self.assertEqual(self.site.shows, self.site.areas)
 
+    async def test_scroll_bar(self):
+        def many(store):
+            for i in range(15):
+                store.add(f"44670900000001{i:02X}", f"Shelf {i:02}")
+
+        await self.start(tags=(), prepare=many)
+        await self.tap("go", "activity", "activity")
+        self.assertNotIn("scroll", [b.action for b in self.hub.buttons])  # all of it fits
+        await self.tap("back", page="home")
+        await self.tap("go", "tags", "tags")
+        for start, end, at in ((60, 315, 3), (300, 45, 0), (150, 150, 1), (310, 312, 3), (60, 0, 0)):  # dragged or tapped
+            self.site.finger(1, 472, start)
+            self.site.finger(0, 470, end)
+            await self.until(lambda: not self.site.events and self.hub.at == at and self.hub.model[0][3] == at and self.is_shown())
+            self.assertEqual(self.hub.page, "tags")
+        self.site.finger(1, 200, 250)  # a swipe goes the other way
+        self.site.finger(0, 200, 100)
+        await self.until(lambda: self.hub.at == 1)
+
     async def test_without_a_touchscreen(self):
         await self.start(present=False)
         await asyncio.sleep(0.5)

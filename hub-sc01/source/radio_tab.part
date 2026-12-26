@@ -1,0 +1,14 @@
+partdown 2
+part "Radio holding tab" {
+  use b = part("shell.part")
+  material "PETG"
+  color "#d97745"
+  made by print(walls: 3, infill: 100)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  let ty = (b.radio_top + b.radio_low) / 2 + 2
+  sketch plan on xy(b.radio_rail + b.pcb) { outline = rect(16, 9, center: [b.radio_x - b.seat_w / 2 - 0.8, ty], corner: 2) }
+  tab = extrude(plan, 2)
+  screw = hole(tab.top, at: [b.radio_x - b.seat_w / 2 - 4.7, ty], d: 3.4)
+  frame print_bed = place(tab.bottom, at: [b.radio_x - 11, -ty])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

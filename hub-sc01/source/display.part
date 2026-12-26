@@ -1,0 +1,38 @@
+partdown 2
+part "WT32-SC01 Plus" {
+  use b = part("shell.part")
+  material "ABS"
+  mass 60 g
+  color "#1b1d20"
+  bought
+  designation "WT32-SC01 Plus (ESP32-S3 and 3.5 inch touchscreen), 92 x 60 mm"
+  // rough: outline from the maker, the rest read off a straight photo of its back. Heights are guesses
+  let g = b.glass_z
+  let cy = b.cy
+  let pcb_z = g - 6.5
+  sketch frame_plan on xy(g - 1.1) { outline = rect(b.disp_x, b.disp_y, center: [0, cy], corner: 2.8) }
+  frame_body = extrude(frame_plan, 4.9, down: true)
+  sketch inside on xy(g - 3.5) { inside = rect(82, 47, center: [-5, cy]) + rect(12, 20, center: [-42, cy + b.usb_y - 3]) }
+  pocket = cut(inside, depth: 6)
+  sketch posts_plan on xy(g - 5.8) { posts = repeat(circle(d: 5) - circle(d: 1.7), at: b.posts_at) }
+  posts = extrude(posts_plan, b.disp_t - 5.8, down: true)
+  sketch glass_plan on xy(g - 1.1) { glass = rect(b.disp_x, b.disp_y, center: [0, cy], corner: 2.8) }
+  glass = extrude(glass_plan, 1.1)
+  sketch board_plan on xy(pcb_z) { board = rect(58.2, 41.8, center: [2.5, cy + 0.3]) }
+  board = extrude(board_plan, 3)
+  sketch chip_plan on xy(pcb_z + 0.1) { chip = rect(16.3, 22, center: [8.9, cy + 2]) }
+  chip = extrude(chip_plan, 3.3, down: true)
+  sketch metal_plan on xy(pcb_z + 0.1) { metal = rect(7.8, 8.9, center: [-22.7, cy + b.usb_y]) }
+  usb = extrude(metal_plan, 3.3, down: true)
+  sketch card_plan on xy(pcb_z + 0.1) { card = rect(14.7, 15, center: [-19, cy - 10]) }
+  card = extrude(card_plan, 2, down: true)
+  sketch sockets_plan on xy(pcb_z + 0.1) { sockets = rect(15.3, 4.2, center: [22.9, cy - 17.6]) + rect(14.3, 4.2, center: [6.5, cy - 17.6]) + rect(7.9, 4.2, center: [-5.7, cy - 17.6]) + rect(4.6, 10, center: [-23.8, cy + 4.2]) }
+  sockets = extrude(sockets_plan, 4, down: true)
+  color glass "#07080a"
+  color board "#15181a"
+  color chip "#b9bec4"
+  color usb "#c9cdd2"
+  color card "#c4c8cc"
+  color sockets "#e9e2cf"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,26 @@
+partdown 2
+part "Stand" {
+  use b = part("shell.part")
+  material "PETG"
+  color "#d97745"
+  made by print(walls: 3, infill: 25)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param behind: length = 30 in 20..50 "How far it reaches out behind the case"
+  // Drawn in the case's position. Its lower side lies on the table and makes the case lean back
+  let z1 = b.deep - 1
+  let under = formula(z, is: -b.foot_t - b.s * z)
+  sketch side on yz(-b.width / 2 + 1.5) { outline = polygon([[under(-behind), -behind], [under(z1), z1], [0, z1], [0, 0], [-b.s * -behind, -behind]]) }
+  wedge = extrude(side, b.width - 3)
+  ends = chamfer(edges(wedge.start), 1.2)
+  ends_2 = chamfer(edges(wedge.end), 1.2)
+  // Behind the case it is narrower, to leave the way to the display's lower screws open
+  sketch corners_shape on xz(40) { corners = rect(40, 60, center: [51, -30.4]) + rect(40, 60, center: [-51, -30.4]) }
+  corners = cut(corners_shape, depth: 80)
+  // The screws' heads disappear in it, 2.4 mm below the case
+  sketch holes_shape on xz(30) { holes = repeat(circle(d: 3.4), at: [[b.stand_x, b.stand_z], [-b.stand_x, b.stand_z]]) }
+  holes = cut(holes_shape, depth: 40)
+  sketch heads_shape on xz(30) { heads = repeat(circle(d: 7), at: [[b.stand_x, b.stand_z], [-b.stand_x, b.stand_z]]) }
+  heads = cut(heads_shape, depth: 27.6)
+  frame print_bed = place(origin: [0, under(10), 10], z: [0, -cos(b.lean), -sin(b.lean)], x: [1, 0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

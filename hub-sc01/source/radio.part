@@ -1,0 +1,25 @@
+partdown 2
+part "Radio board" {
+  use b = part("shell.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 5 g
+  color "#2f7d4f"
+  bought
+  designation "Ebyte E07-900M10S on 8-pin adapter, 28.7 x 20.5 mm"
+  // rough: heights are guesses; the outline is the seller's figure. Upside down, antenna end up
+  let y1 = b.radio_low + b.play / 2
+  let x = b.radio_x
+  let pins_at = grid(center: [x, y1 + 3.85], count: [4, 2], step: [2.54, 2.54])
+  sketch board_plan on xy(b.radio_rail) { board = rect(b.radio_w, b.radio_l, center: [x, y1 + b.radio_l / 2]) }
+  board = extrude(board_plan, b.pcb)
+  sketch can_plan on xy(b.radio_rail + 0.1) { can = rect(14, 20, center: [x, y1 + 17.6]) }
+  can = extrude(can_plan, 2.9, down: true)
+  sketch strip_plan on xy(b.radio_rail + b.pcb - 0.1) { strip = rect(10.1, 5, center: [x, y1 + 3.85]) }
+  strip = extrude(strip_plan, b.pins_h + 0.1)
+  sketch pin_plan on xy(b.radio_rail - 1.5) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pin_plan, 1.5 + b.pcb + b.pins_h + 6)
+  color can "#c4c0b4"
+  color strip "#1d1f22"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -191,7 +191,7 @@ front on at both ends until it clicks. The slots in the two sides are for openin
 ![The hub from behind, with its air slots, foot and mast](images/back.jpg)
 
 - **Home** shows how many tags talk, what needs a look, and the latest pictures. Tap a picture for its tag.
-- **Tags** lists them all, those that need a look first. Swipe up for more.
+- **Tags** lists them all, those that need a look first. Swipe up for more, or drag the bar at the right.
 - **A tag's page** can send its picture again, restart it, or switch off its alerts. Tags do these things at their next check-in.
 - Swipe right to go back. After a minute it goes back to Home by itself.
 

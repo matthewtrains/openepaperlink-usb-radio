@@ -1,6 +1,6 @@
 """The hub's color touchscreen (480 x 320, optional; see the folder hub): draws its pages, sends the areas that
 changed, and does what a touch asks for. Also its light bar, buzzer and sensors. A WT32-SC01 Plus (see the folder
-hub-sc01) has the same screen without those. Never tried on real parts."""
+hub-sc01) has the same screen without those, and is the only one tried on real parts."""
 
 from __future__ import annotations
 
@@ -389,20 +389,33 @@ class Hub:
         c.area((200, 0, 480, 40), "next")
         return f"{at * ROWS + 1}-{min(count, (at + 1) * ROWS)} of {count}  ›"
 
+    def _scrollbar(self, c: Canvas, at: int, count: int) -> int:
+        """At the right edge if there is more than fits, and to drag or tap. -> where the rows have to end."""
+        if count <= ROWS:
+            return WIDTH - 16
+        hit = c.area((WIDTH - 20, 40, WIDTH, HEIGHT), "scroll")  # before the rows, or a touch would go to them
+        top, bottom, last = 46, HEIGHT - 6, (count - 1) // ROWS
+        size = max(30, (bottom - top) * ROWS // count)
+        y = top + (bottom - top - size) * at // last
+        c.draw.rounded_rectangle((WIDTH - 11, top, WIDTH - 6, bottom), 2, fill=CARD)
+        c.draw.rounded_rectangle((WIDTH - 11, y, WIDTH - 6, y + size), 2, fill=INK if hit else "#878d88")
+        return WIDTH - 24
+
     def _list(self, c: Canvas, head, rows, at, count) -> None:
         self._bar(c, head, "Tags", self._pages(c, at, count))
+        right = self._scrollbar(c, at, count)
         if not rows:
             c.text(240, 170, "No tags yet", 23, SOFT, "m")
         for i, (mac, name, rssi, low, seen) in enumerate(rows):
             y = 40 + 56 * i
             if c.area((0, y, WIDTH, y + 55), "tag", mac):
-                c.draw.rectangle((0, y, WIDTH, y + 55), fill=CARD)
+                c.draw.rectangle((0, y, right + 6 if count > ROWS else WIDTH, y + 55), fill=CARD)
             c.signal(16, y + 28, rssi)
             color = AMBER if not rssi or low else SOFT
             seen = "low battery" if low and rssi else seen
-            c.text(WIDTH - 16, y + 28, seen, 18, color, "r")
-            c.text(56, y + 28, name, 22, width=round(WIDTH - 16 - font(18).getlength(seen) - 14 - 56))
-            c.draw.line((0, y + 55, WIDTH, y + 55), fill=LINE)
+            c.text(right, y + 28, seen, 18, color, "r")
+            c.text(56, y + 28, name, 22, width=round(right - font(18).getlength(seen) - 14 - 56))
+            c.draw.line((0, y + 55, right + 6 if count > ROWS else WIDTH, y + 55), fill=LINE)
 
     def _tag(self, c: Canvas, head, mac, name, room, state, version, rssi, battery, low, when, sure, done, mute, picture) -> None:
         self._bar(c, head, name, state)
@@ -426,13 +439,14 @@ class Hub:
 
     def _activity(self, c: Canvas, head, rows, at, count) -> None:
         self._bar(c, head, "Activity", self._pages(c, at, count))
+        right = self._scrollbar(c, at, count)
         if not rows:
             c.text(240, 170, "Nothing has happened yet", 23, SOFT, "m")
         for i, (when, text, bad) in enumerate(rows):
             y = 40 + 56 * i
             c.text(16, y + 28, when, 17, SOFT)
-            c.text(100, y + 28, text, 20, AMBER if bad else INK, width=366)
-            c.draw.line((0, y + 55, WIDTH, y + 55), fill=LINE)
+            c.text(100, y + 28, text, 20, AMBER if bad else INK, width=right - 100)
+            c.draw.line((0, y + 55, right + 6 if count > ROWS else WIDTH, y + 55), fill=LINE)
 
     def _settings(self, c: Canvas, head, rows, indoor, humidity, channel) -> None:
         self._bar(c, head, "Settings")
@@ -503,6 +517,10 @@ class Hub:
         start, pressed, self.start, self.pressed = self.start, self.pressed, None, None
         self.touched = time.monotonic()
         if start is None:
+            return
+        if pressed and pressed.action == "scroll" and not self.alerts and self.page in ("tags", "activity"):
+            pages = -(-self.model[0][-1] // ROWS)  # to where the finger let go of the bar
+            self.at = max(0, min(pages - 1, (y - 40) * pages // (HEIGHT - 40)))
             return
         dx, dy = x - start[0], y - start[1]
         if max(abs(dx), abs(dy)) > SWIPE:
