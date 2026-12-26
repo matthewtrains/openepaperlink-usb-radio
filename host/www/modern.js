@@ -129,11 +129,34 @@ function eink(t, which) {
 		onerror: e => e.target.replaceWith("The picture could not be loaded") }));
 }
 
+/** Counts on its own, see tick(): the tags would be drawn again every second otherwise */
+const checkins = t => !unseen(t) && !quiet(t) && h("div", { class: "labels times" }, h("small", { "data-seen": t.mac }), h("small", { "data-next": t.mac }));
+const seconds = s => s < 60 ? Math.max(0, Math.floor(s)) + " s" : span(s);
+function tick() {
+	const fill = (kind, text) => {
+		for (const e of document.querySelectorAll(`[data-${kind}]`)) {
+			const t = tags.get(e.dataset[kind]);
+			if (t) e.textContent = text(t);
+		}
+	};
+	fill("seen", t => `Seen ${seconds(now() - t.lastseen)} ago`);
+	fill("next", t => t.nextcheckin > now() ? `Updates in ${seconds(t.nextcheckin - now() + 1)}` : "Updates any moment");
+}
+setInterval(tick, 1000);
+
+/** A tag's card blinks once when it checks in, as on the classic page */
+const blinks = new Set();
+function blink() {
+	const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	for (const mac of blinks) if (!still) document.querySelector(`[data-card="${mac}"]`)?.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], 900);
+	blinks.clear();
+}
+
 function slot(t, line) {
-	return h("div", { class: "slot" },
+	return h("div", { class: "slot" + (t.pending && !quiet(t) && !unseen(t) ? " due" : ""), "data-card": t.mac },
 		h("div", {}, h("button", { type: "button", class: "tag", "data-key": "tag" + t.mac, "aria-label": "Open " + title(t),
 			onclick: () => { location.hash = "tag/" + t.mac; }, oncontextmenu: e => openMenu(e, t.mac) }, eink(t))),
-		h("div", {}, h("b", {}, (favorites.has(t.mac) ? "★ " : "") + title(t)), line ? h("small", {}, line) : h("div", { class: "labels" }, status(t))));
+		h("div", {}, h("b", {}, (favorites.has(t.mac) ? "★ " : "") + title(t)), line ? h("small", {}, line) : [h("div", { class: "labels" }, status(t)), checkins(t)]));
 }
 
 const sorted = list => list.sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true }));
@@ -157,6 +180,8 @@ function refresh() {
 		p.box.replaceChildren(...fresh.childNodes);
 	}
 	if (key && document.activeElement === document.body) document.querySelector(`[data-key="${key}"]`)?.focus();
+	tick();
+	blink();
 }
 let waiting = false;
 function soon() {
@@ -1235,6 +1260,7 @@ function connect() {
 		const message = JSON.parse(event.data);
 		for (const t of message.tags || []) {
 			if (loaded && t.lastseen && !tags.has(t.mac)) toast("New tag found: " + title(t));
+			if (t.lastseen > tags.get(t.mac)?.lastseen) blinks.add(t.mac);
 			tags.set(t.mac, t);
 		}
 		if (message.sys) {

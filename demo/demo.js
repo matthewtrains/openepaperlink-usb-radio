@@ -40,7 +40,7 @@ const SAMPLES = [  // name, room, title, large, small, signal, battery, seconds 
 	["New tag", "", "", "", "", 0, 0, 0]];
 SAMPLES.forEach(([name, room, title, big, small, rssi, mv, age, hw = 0x82], i) => {
 	const mac = "446709000000D0" + String(i + 1).padStart(2, "0"), version = title ? hex() : "0".repeat(16), t = now();
-	tags.set(mac, { mac, hash: version + "0".repeat(16), lastseen: age && t - age, nextupdate: 3216153600, nextcheckin: age && t + 60, pending: 0, alias: name,
+	tags.set(mac, { mac, hash: version + "0".repeat(16), lastseen: age && t - age, nextupdate: 3216153600, nextcheckin: age && t - age + 60, pending: 0, alias: name,
 		contentMode: title ? 24 : 0, LQI: 0, RSSI: rssi, temperature: age ? 21 : 0, batteryMv: mv, ...typed(hw), ...(age ? {} : { model: "" }), wakeupReason: 0, capabilities: 0, modecfgjson: "", isexternal: false,
 		apip: "0.0.0.0", rotate: 0, lut: 0, invert: 0, updatecount: age ? 12 + i : 0, updatelast: age && t - 600 - i * 700, ch: age ? 203 : 0, ver: age ? 0x17 : 0, imgtype: 0, imgcrc: -1, room, shown: title ? version : "" });
 	if (title) for (const kind of ["shown", "picture"]) pictures.set(kind + mac, draw(title, big, small, i % 3 !== 1, hw));

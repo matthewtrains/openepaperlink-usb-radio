@@ -76,6 +76,11 @@ main { display: flex; flex-direction: column; gap: 36px; max-width: 1240px; marg
 .slot:has(.new) > div:last-child { border-top: 4px solid #ffc933; padding-top: 4px; }
 .new { display: inline-block; padding: 1px 8px; border-radius: 4px; background: #ffc933; color: #171918; font-weight: 700; }
 .new::before { content: "\21bb\a0"; }
+/* An update goes out at the tag's next check-in */
+.slot.due > div:last-child { animation: due 1.6s ease-in-out infinite; }
+@keyframes due { 50% { background: #66500a; } }
+@media (prefers-reduced-motion: reduce) { .slot.due > div:last-child { animation: none; } }
+.times { font-variant-numeric: tabular-nums; }
 .labels { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
 .list dd .labels { justify-content: flex-end; }
 .list dd small { font: inherit; color: inherit; }
