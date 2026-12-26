@@ -1,0 +1,18 @@
+partdown 2
+part "Screen fit test" {
+  use b = part("back.part")
+  use t = part("screen.part")
+  material "PLA"
+  color "#9fb4a8"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // The front's window and posts on a thin plate: a quick print to try the touchscreen
+  let in_z = b.deep - b.wall
+  sketch plan on xy(in_z) { outline = rect(t.board_x + 3, t.board_y + 3, center: [t.left + t.board_x / 2, t.cy], corner: 3) - rect(t.win_x, t.win_y, center: [t.view_x, t.view_y], corner: 0.8) }
+  plate = extrude(plan, 1.6)
+  sketch posts_shape on xy(t.board_z) { posts = repeat(circle(d: 6.2), at: t.holes_at) }
+  posts = extrude(posts_shape, in_z - t.board_z + 0.2)
+  screws = hole(posts.start, at: t.holes_at_below, d: b.pilot, depth: in_z - t.board_z + 0.6)
+  frame print_bed = place(plate.top, at: [t.left + 49, t.cy])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

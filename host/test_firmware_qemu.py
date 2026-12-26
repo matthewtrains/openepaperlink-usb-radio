@@ -6,6 +6,7 @@ the link, the safety settings and the image storage, but nothing about radio rec
 
 import os
 import pathlib
+import random
 import shutil
 import socket
 import struct
@@ -84,7 +85,7 @@ class Firmware(unittest.TestCase):
     def test_reports_missing_module(self):
         self.assertEqual(self.radio.wiring, 0)
         self.assertFalse(self.radio.caps & v2.CAP_SUBGHZ)
-        self.assertEqual(self.radio.fw_version, 43)
+        self.assertEqual(self.radio.fw_version, 44)
 
     def test_refuses_unknown_channel(self):
         for channel in (99, 106, 150, 206):
@@ -194,6 +195,57 @@ class Firmware(unittest.TestCase):
             for name, data in pictures.items():
                 pathlib.Path(os.environ["SCREEN_PICTURES"], name + ".bin").write_bytes(data)
 
+    def settled(self, areas):
+        """The hub's state once it has drawn so many areas."""
+        end = time.monotonic() + 5
+        while (info := self.radio.hub_info()).areas != areas % 256:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.02)
+        return info
+
+    def test_x_hub(self):
+        """The color touchscreen. The emulator has none, so its areas are unpacked and counted, but go nowhere."""
+        radio = self.radio
+        self.assertTrue(radio.caps & v2.CAP_HUB)
+        info = radio.hub_info()
+        self.assertEqual((info.present, info.lux, info.temperature, info.areas), (False, None, None, 0))
+        rows = b"".join(struct.pack(">H", (i * 7919) & 0xFFFF if i % 5 == 0 else 0x10C2) for i in range(480 * 16))
+        radio.hub_draw(0, 304, 480, 16, rows)
+        info = self.settled(1)
+        self.assertEqual((info.crc, info.bad), (v2.crc16(rows), 0))
+        noise = random.Random(1).randbytes(480 * 16 * 2)  # does not get smaller, so it goes in parts
+        radio.hub_draw(0, 0, 480, 16, noise)
+        info = self.settled(3)
+        self.assertEqual((info.crc, info.bad), (v2.crc16(noise[480 * 8 * 2:]), 0))
+        for x, y, w, h in ((0, 0, 0, 1), (1, 0, 480, 1), (0, 305, 480, 16), (0, 0, 480, 17), (65535, 0, 2, 1)):
+            with self.assertRaisesRegex(v2.Refused, "invalid parameter"):
+                radio.request(v2.HUB_DRAW, struct.pack("<HHHHH", x, y, w, h, 10))
+        with self.assertRaisesRegex(v2.Refused, "invalid parameter"):
+            radio.request(v2.HUB_DATA, struct.pack("<H", 8190) + bytes(3))
+        radio.request(v2.HUB_DATA, struct.pack("<H", 0) + b"garbage!")
+        radio.request(v2.HUB_DRAW, struct.pack("<HHHHH", 0, 0, 8, 8, 8))
+        self.assertEqual(self.settled(4).bad, 1)
+        radio.hub_beep([(880, 60), (0, 30), (1320, 90)])
+        radio.hub_beep([])
+        with self.assertRaisesRegex(v2.Refused, "bad length"):
+            radio.request(v2.HUB_BEEP, bytes(17 * 4))
+        # now it finds a touchscreen for a while, whose controller then says nothing for 2 s
+        radio.hub_set(v2.HUB_PULSE, 200, (0, 60, 0))
+        epoch = radio.hub_info().epoch
+        self.memory(("panelTried", b"\x01"), ("answering", b"\x01"))
+        end = time.monotonic() + 8
+        while (info := radio.hub_info()).epoch == epoch:
+            self.assertLess(time.monotonic(), end, "the panel's start-up did not end")
+            time.sleep(0.05)
+        self.assertTrue(info.present)
+        self.assertNotEqual(self.memory(("lightEncoder", 4), ("oled", 1024))[0][:4], bytes(4))
+        radio.hub_draw(0, 0, 480, 16, rows)
+        self.assertEqual(self.settled(5).crc, v2.crc16(rows))
+        while radio.hub_info().present:
+            self.assertLess(time.monotonic(), end + 8)
+            time.sleep(0.1)
+        self.assertEqual(self.status().tx_frames, 0)
+
     def test_never_transmits_by_itself(self):
         self.assertEqual(self.status().tx_frames, 0)
 
@@ -201,7 +253,7 @@ class Firmware(unittest.TestCase):
         time.sleep(5.5)  # the firmware leaves protocol v2 after 5 s without a word
         again = v2.Radio(self.port, reply_timeout=0.5)
         again.connect(timeout=15)
-        self.assertEqual(again.fw_version, 43)
+        self.assertEqual(again.fw_version, 44)
 
 
 if __name__ == "__main__":

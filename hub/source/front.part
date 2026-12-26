@@ -1,0 +1,77 @@
+partdown 2
+part "Hub front" {
+  use b = part("back.part")
+  use t = part("screen.part")
+  use l = part("strip.part")
+  material "PLA"
+  color "#ece6da"
+  made by print(walls: 3, infill: 15, multicolor: true, piece: "front")
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param gap: length = 0.2 in 0.1..0.4 "Gap to the back, each side"
+  param bump: length = 0.7 in 0.4..1.2 "Click ridge height"
+  param bevel: length = 1.5 in 0.6..1.8 "Slope round the screen"
+  let in_z = b.deep - b.wall
+  let slice = formula(z, g, is: rect(b.width - 2 * g, b.height - b.s * (b.deep - z) - 2 * g, center: [0, (b.height + b.s * (b.deep - z)) / 2], corner: 6 - g))
+
+  sketch outside_low on xy(b.split) { outline = slice(b.split, 0) }
+  sketch outside_high on xy(b.deep) { outline = slice(b.deep, 0) }
+  body = loft([outside_low, outside_high])
+  face_edge = chamfer(edges(body.top), 1.4)
+  sketch room_low on xy(b.split - 1) { outline = slice(b.split - 1, b.wall) }
+  sketch room_high on xy(in_z) { outline = slice(in_z, b.wall) }
+  room = cut(loft: [room_low, room_high])
+
+  // Posts that the touchscreen's board is screwed on, a hair shorter than its glass is thick
+  sketch posts_shape on xy(t.board_z) { posts = repeat(circle(d: 6.2), at: t.holes_at) }
+  posts = extrude(posts_shape, in_z - t.board_z + 0.2)
+  post_screws = hole(posts.start, at: t.holes_at_below, d: b.pilot, depth: in_z - t.board_z + 1.1)
+
+  // Skirts in the left and right side, with the ridges that click into the back
+  let sx = b.in_x - gap
+  let low = b.split - 5.5
+  sketch skirts_shape on xy(low) {
+    one = rect(1.6, 46, center: [sx - 0.8, 44])
+    both_sides = one + mirror(one, across: y)
+  }
+  skirts = extrude(skirts_shape, in_z + 0.2 - low)
+  sketch ridges_shape on xz(-25) {
+    one = polygon([[sx - 0.3, b.snap_z - bump - 0.5], [sx, b.snap_z - bump - 0.2], [sx + bump, b.snap_z - 0.2], [sx + bump, b.snap_z + 0.2], [sx, b.snap_z + bump + 0.2], [sx - 0.3, b.snap_z + bump + 0.2]])
+    both_sides = one + mirror(one, across: y)
+  }
+  ridges = extrude(ridges_shape, 38, down: true)
+  // A thin lip along the top keeps the long edge in line
+  sketch lip_shape on xy(b.split - 2.5) { lip = rect(100, 1, center: [-6, b.in_top - gap - 0.5]) }
+  lip = extrude(lip_shape, in_z + 0.2 - b.split + 2.5)
+
+  // Pocket for the light strip and its cover
+  sketch pocket_shape on xy(l.back_z + 0.4) { frame_shape = rect(l.pocket_x + 2.4, l.pocket_y + 2.4, center: [l.cx, l.cy]) - rect(l.pocket_x, l.pocket_y, center: [l.cx, l.cy]) - rect(100, 5, center: [l.cx, l.cy]) }
+  pocket = extrude(pocket_shape, in_z + 0.2 - l.back_z - 0.4)
+  sketch strip_slot_shape on body.top { slot_shape = rect(l.slot_x, l.slot_y, center: [l.cx, l.cy], corner: 1.5) }
+  strip_slot = cut(strip_slot_shape)
+
+  // Window in front of the picture
+  sketch window_shape on body.top { window = rect(t.win_x, t.win_y, center: [t.view_x, t.view_y], corner: 0.8) }
+  window = cut(window_shape)
+  window_slope = chamfer(edges(body.top, window.walls), bevel)
+
+  // Light sensor's hole
+  light_hole = hole(body.top, at: [b.side_x, 62], d: 5, countersink_d: 8)
+
+  // Buzzer: the disc lies on the inner step, over the holes
+  let bz = [b.side_x, 40]
+  sketch buzzer_step_shape on xy(in_z - 1) { step = circle(d: 23, center: bz) - circle(d: 17, center: bz) }
+  buzzer_step = extrude(buzzer_step_shape, 1.2)
+  sketch buzzer_rim_shape on xy(in_z - 2.2) { rim = circle(d: 23, center: bz) - circle(d: 20.6, center: bz) }
+  buzzer_rim = extrude(buzzer_rim_shape, 1.4)
+  buzzer_holes = hole(body.top, at: [bz, [bz[0] + 4.5, bz[1]], [bz[0] - 4.5, bz[1]], [bz[0] + 2.25, bz[1] + 3.9], [bz[0] - 2.25, bz[1] + 3.9], [bz[0] + 2.25, bz[1] - 3.9], [bz[0] - 2.25, bz[1] - 3.9]], d: 2)
+
+  // Slots at the seam to open the case with a coin
+  sketch pry_shape on xz(-39) {
+    one = rect(2.4, 1.4, center: [b.width / 2, b.split + 0.5])
+    both_sides = one + mirror(one, across: y)
+  }
+  pry = cut(pry_shape, depth: 12)
+  accents = cut(import: "front_accent.part")
+  frame print_bed = place(body.top, at: [0, 39])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

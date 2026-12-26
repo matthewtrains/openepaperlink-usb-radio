@@ -1,0 +1,47 @@
+partdown 2
+part "Touchscreen" {
+  use b = part("back.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 45 g
+  color "#1f5e8c"
+  bought
+  designation "3.5 inch 320 x 480 IPS, SPI, ST7796, touch FT6336U (MSP3526)"
+  // From the maker's drawing of the MSP3526. Lying down, with its pins on the right as seen from the front
+  param board_x: length = 98 in 96..100 "Board length"
+  param board_y: length = 55.5 in 54..56 "Board width"
+  param glass_t: length = 4.3 in 3.5..5 "Glass and panel, in front of the board"
+  param win_x: length = 74.4 in 73..76 "Window width"
+  param win_y: length = 50 in 48..51 "Window height"
+  let pcb_t = 1.6
+  let left = -59.2
+  let low = 18.5
+  let cy = low + board_y / 2
+  let glass_z = b.deep - b.wall
+  // The board's front. The posts end 0.1 before it, so that the screws press the glass on the front
+  let front_z = glass_z - glass_t
+  let board_z = front_z + 0.1
+  let view_x = left + 9.65 + 73.44 / 2
+  let view_y = cy
+  let holes_at = [[left + 3, low + 3], [left + 95, low + 3], [left + 3, low + 52.5], [left + 95, low + 52.5]]
+  let holes_at_below = [[left + 3, -low - 3], [left + 95, -low - 3], [left + 3, -low - 52.5], [left + 95, -low - 52.5]]
+  let pins_x = left + board_x - 2
+  let pins_at = row(from: [pins_x, cy - 16.51], to: [pins_x, cy + 16.51], count: 14)
+  sketch board_plan on xy(front_z) { board = rect(board_x, board_y, center: [left + board_x / 2, cy], corner: 1) - repeat(circle(d: 3.2), at: holes_at) }
+  board = extrude(board_plan, pcb_t, down: true)
+  sketch glass_plan on xy(front_z) { glass = rect(84.96, board_y, center: [left + 6.54 + 42.48, cy], corner: 1) }
+  glass = extrude(glass_plan, glass_t)
+  sketch solder_plan on xy(front_z) { solder = repeat(circle(d: 1.7), at: pins_at) }
+  solder = extrude(solder_plan, 1.2)
+  sketch strip_plan on xy(front_z - pcb_t) { strip = rect(2.5, 35.5, center: [pins_x, cy]) }
+  strip = extrude(strip_plan, b.pins_h, down: true)
+  sketch pins_plan on xy(front_z - pcb_t - b.pins_h) { pins = repeat(rect(0.64, 0.64), at: pins_at) }
+  pins = extrude(pins_plan, 8.38 - b.pins_h, down: true)
+  sketch card_plan on xy(front_z - pcb_t) { card = rect(15, 14.6, center: [left + 47, low + 8]) + rect(12, 5, center: [left + 74, cy]) }
+  card = extrude(card_plan, 2, down: true)
+  color glass "#0b0d10"
+  color strip "#1d1f22"
+  color pins "#d8bb62"
+  color solder "#b9bec4"
+  color card "#c4c8cc"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

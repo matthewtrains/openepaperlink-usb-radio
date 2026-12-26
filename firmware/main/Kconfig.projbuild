@@ -81,6 +81,83 @@ menu "OEPL USB radio"
       default 1
   endmenu
 
+  # Its touch controller is on the pins of the small screen
+  menu "Hub wiring (optional color touchscreen, see the folder hub)"
+    depends on IDF_TARGET_ESP32S3
+    config HUB_TOUCH_RST_GPIO
+      int "CTP_RST of the touchscreen"
+      range 0 48
+      default 42
+    config HUB_CS_GPIO
+      int "LCD_CS"
+      range 0 48
+      default 41
+    config HUB_RS_GPIO
+      int "LCD_RS"
+      range 0 48
+      default 40
+    config HUB_MOSI_GPIO
+      int "SDI (MOSI)"
+      range 0 48
+      default 39
+    config HUB_RST_GPIO
+      int "LCD_RST"
+      range 0 48
+      default 38
+    config HUB_SCK_GPIO
+      int "SCK"
+      range 0 48
+      default 47
+    config HUB_BACKLIGHT_GPIO
+      int "LED"
+      range 0 48
+      default 21
+    config HUB_LIGHTS_GPIO
+      int "Light bar, DIN (the board's own LED is there too)"
+      range 0 48
+      default 48
+    config HUB_BUZZER_GPIO
+      int "Buzzer"
+      range 0 48
+      default 9
+    config HUB_BUZZER2_GPIO
+      int "Buzzer, the other wire"
+      range 0 48
+      default 14
+    config HUB_LUX_VCC_GPIO
+      int "Light sensor, VCC"
+      range 0 48
+      default 4
+    config HUB_LUX_SCL_GPIO
+      int "Light sensor, SCL"
+      range 0 48
+      default 7
+    config HUB_LUX_SDA_GPIO
+      int "Light sensor, SDA"
+      range 0 48
+      default 15
+    config HUB_TEMP_VCC_GPIO
+      int "Temperature sensor, VCC"
+      range 0 48
+      default 16
+    config HUB_TEMP_GND_GPIO
+      int "Temperature sensor, GND"
+      range 0 48
+      default 17
+    config HUB_TEMP_SCL_GPIO
+      int "Temperature sensor, SCL"
+      range 0 48
+      default 18
+    config HUB_TEMP_SDA_GPIO
+      int "Temperature sensor, SDA"
+      range 0 48
+      default 8
+    config HUB_SPI_MHZ
+      int "Speed of the touchscreen's picture in MHz"
+      range 5 40
+      default 20
+  endmenu
+
   config SPI2_HOST
     bool
     default y if OEPL_SUBGIG_SUPPORT

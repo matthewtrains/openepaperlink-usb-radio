@@ -1,0 +1,149 @@
+partdown 2
+part "Hub back" {
+  material "PETG"
+  color "#4b5259"
+  made by print(walls: 3, infill: 15)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+
+  // The case lies on its back here: x to the right and y up as seen from the front, z toward the viewer
+  param width: length = 128 in 126..150 "Width"
+  param height: length = 78 in 78..95 "Height of the front"
+  param deep: length = 46 in 46..60 "Depth"
+  param lean: angle = 15 in 8..20 "How far it leans back"
+  param wall: length = 2.4 in 2..3.2 "Wall"
+  // rough: the S3 and the radio have the sizes used in the ESP32-S3 case, which was printed and fits
+  param s3_l: length = 57 in 50..64 "S3 circuit board length"
+  param s3_w: length = 28 in 24..30 "S3 circuit board width"
+  param tails: length = 1.5 in 0.5..2.5 "Solder tails on the S3's face"
+  param port_gap: length = 11.8 in 10..16 "USB ports, center to center"
+  param port_up: length = 1 in 0..2 "Extra room above the USB ports"
+  param radio_l: length = 28.7 in 24..30 "Radio board length"
+  param radio_w: length = 20.5 in 16..21 "Radio board width"
+  param play: length = 1 in 0.4..2 "Room around the boards"
+  param plug_h: length = 14 in 10..15 "Dupont plug length"
+  param pins_h: length = 2.5 in 1.5..4 "Pin strip height"
+  param pilot: length = 2.6 in 2.4..2.9 "Holes that the M3 screws cut their thread in"
+
+  let s = tan(lean)
+  let pcb = 1.6
+  let floor_z = wall
+  let split = deep - 7
+  let in_x = width / 2 - wall
+  let in_top = height - wall
+  // One slice of the case at the height z, made smaller by g all round
+  let slice = formula(z, g, is: rect(width - 2 * g, height - s * (deep - z) - 2 * g, center: [0, (height + s * (deep - z)) / 2], corner: 6 - g))
+
+  // The S3 lies upside down, with its USB ports in the left side
+  let x0 = -in_x
+  let s3_y = 45
+  let s3_len = s3_l + play
+  let s3_end = x0 + s3_len
+  let rail_z = floor_z + 4.1
+  let face_z = rail_z + tails
+  let port_z = face_z - 1.6
+  let back_z = face_z + pcb
+  // The radio stands upright on the right, upside down too, its antenna end up
+  let radio_x = 50
+  let radio_top = in_top - 7.6
+  let radio_low = radio_top - radio_l - play
+  let radio_rail = floor_z + 4
+  let mast_z = 9.4
+  // Middle of what is beside the screen in the front
+  let side_x = 48.6
+  let boss = 1.6
+  let snap_z = split - 3
+
+  sketch outside_low on xy(0) { outline = slice(0, 0) }
+  sketch outside_high on xy(split) { outline = slice(split, 0) }
+  body = loft([outside_low, outside_high])
+  back_edge = chamfer(edges(body.bottom), 1.2)
+  sketch room_low on xy(floor_z) { outline = slice(floor_z, wall) }
+  sketch room_high on xy(split + 1) { outline = slice(split + 1, wall) }
+  room = cut(loft: [room_low, room_high])
+
+  // Rails under the S3's pin rows, with a side wall that keeps the board in place
+  let half = s3_w / 2 + play / 2
+  sketch rails_shape on xy(floor_z - 0.2) {
+    long = rect(s3_len + 5, half + 2 - 10.4, center: [x0 + (s3_len + 5) / 2 - 0.2, s3_y + (half + 2 + 10.4) / 2]) - rect(9, 2, center: [x0 + 4.3, s3_y + 10.4])
+    both_sides = long + mirror(long, across: x, at: s3_y)
+  }
+  rails = extrude(rails_shape, rail_z - floor_z + 0.2)
+  sketch guides_shape on xy(rail_z - 0.2) {
+    one = rect(s3_len + 5, 2, center: [x0 + (s3_len + 5) / 2 - 0.2, s3_y + half + 1])
+    both_sides = one + mirror(one, across: x, at: s3_y)
+  }
+  guides = extrude(guides_shape, back_z - rail_z + 0.2)
+
+  // Block behind the S3: it takes the push of a USB plug, and the holding tab is screwed on it
+  sketch s3_block_shape on xy(floor_z - 0.2) { block = rect(9, 14, center: [s3_end + 4.5, s3_y]) }
+  s3_block = extrude(s3_block_shape, back_z - floor_z + 0.2)
+  s3_screw = hole(s3_block.top, at: [s3_end + 4.7, s3_y], d: pilot, depth: 7)
+
+  // Seat for the radio, and a block for its holding tab
+  let seat_w = radio_w + play * 0.8
+  sketch seat_block_shape on xy(floor_z - 0.2) {
+    all = rect(seat_w + 3.2, radio_top - radio_low + 3.2, center: [radio_x - 0.8, (radio_top + radio_low) / 2 - 0.8])
+    block = rect(9, 10, center: [radio_x - seat_w / 2 - 4.5, (radio_top + radio_low) / 2 + 2])
+    under = rect(radio_w - 2.4, 60, center: [radio_x, radio_top - 10])
+    outline = all + block - under
+  }
+  seat_block = extrude(seat_block_shape, radio_rail + pcb - floor_z + 0.2)
+  sketch seat_shape on xy(radio_rail + 5) { seat = rect(seat_w, radio_top - radio_low, center: [radio_x, (radio_top + radio_low) / 2]) }
+  seat = cut(seat_shape, depth: 5)
+  radio_screw = hole(seat_block.top, at: [radio_x - seat_w / 2 - 4.7, (radio_top + radio_low) / 2 + 2], d: pilot, depth: 6.4)
+
+  // Where the antenna holder goes in from above: a cone, then a keyhole that its two ears turn behind
+  sketch boss_shape on xz(-in_top) { boss = rect(18, mast_z + 9 - 1, center: [radio_x, (mast_z + 9 + 1) / 2]) }
+  mast_boss = extrude(boss_shape, boss)
+  sketch cone_shape on xy(mast_z) { half = polygon([[radio_x, height + 0.2], [radio_x + 6.9, height + 0.2], [radio_x + 6.9, height], [radio_x + 4.5, height - 2.4], [radio_x + 4.5, in_top - boss - 1], [radio_x, in_top - boss - 1]]) }
+  cone = cut(cone_shape, axis: y, at: radio_x)
+  sketch key_shape on xz(-in_top + boss + 0.2) { key = rect(3.8, 13.4, center: [radio_x, mast_z]) }
+  key = cut(key_shape, depth: height)
+
+  // Openings for the USB ports, and a recess for the cable's thicker end
+  sketch ports_shape on yz(x0 + 1) { ports = rect(port_gap + 11.2, 4.5 + port_up, center: [s3_y, port_z - 0.35 + port_up / 2], corner: 1.2) }
+  ports = cut(ports_shape, depth: wall + 2)
+  sketch cable_shape on yz(x0 - 1.2) { room = rect(port_gap + 13.6, 8.4 + port_up, center: [s3_y, port_z + port_up / 2], corner: 3) }
+  cable = cut(cable_shape, depth: wall)
+
+  // Two ribs that press the light strip against its cover once the case is closed
+  let strip_x = -12.8
+  let under = formula(y, is: deep - (y - 1.4) / s)
+  sketch strip_ribs_shape on yz(strip_x - 11.2) { rib = polygon([[7, split - 1.9], [7, under(7)], [s * (deep - 2) + 1.4, 2], [16, 2], [16, split - 1.9]]) }
+  strip_rib = extrude(strip_ribs_shape, 2.4)
+  strip_rib_2 = repeat(strip_rib, count: 2, by: [20, 0, 0])
+
+  // Blocks above the underside, which the foot is screwed to from below
+  let foot_x = 30
+  let foot_z = 16
+  sketch foot_blocks_shape on yz(foot_x - 5) { block = polygon([[s * (deep - 2) + 1.4, 2], [s * (deep - 2) + 8, 2], [s * (deep - 27) + 8, 27], [s * (deep - 27) + 1.4, 27]]) }
+  foot_block = extrude(foot_blocks_shape, 10)
+  foot_block_2 = mirror(foot_block, across: yz)
+  frame foot_right = place(origin: [foot_x, s * (deep - foot_z), foot_z], z: [0, -cos(lean), -sin(lean)], x: [1, 0, 0])
+  frame foot_left = place(origin: [-foot_x, s * (deep - foot_z), foot_z], z: [0, -cos(lean), -sin(lean)], x: [1, 0, 0])
+  foot_screw = hole(foot_right, at: [0, 0], d: pilot, depth: 6)
+  foot_screw_2 = hole(foot_left, at: [0, 0], d: pilot, depth: 6)
+
+  // A fin for the temperature sensor, which keeps the S3's warmth off it. Air comes in beside it
+  sketch fin_shape on xy(floor_z - 0.2) { fin = rect(1.8, 15, center: [41.5, 25.5]) }
+  fin = extrude(fin_shape, 28)
+  sketch side_slots_shape on yz(width / 2 + 0.2) { slots = repeat(slot(from: [0, 13], to: [0, 29], width: 2.2), at: [[18, 0], [22.5, 0], [27, 0], [31.5, 0]]) }
+  side_slots = cut(side_slots_shape, depth: wall + 1.2)
+  // Air for the S3: in through the back, out at the top
+  sketch back_slots_shape on xy(floor_z + 0.1) { slots = repeat(slot(from: [0, -7], to: [0, 7], width: 2.2), at: row(from: [s3_end - 34, s3_y], to: [s3_end - 9, s3_y], count: 6)) }
+  back_slots = cut(back_slots_shape, depth: wall + 0.4)
+  sketch top_slots_shape on xz(-in_top + 0.2) { slots = repeat(slot(from: [0, 12], to: [0, 27], width: 2.2), at: row(from: [s3_end - 34, 0], to: [s3_end - 9, 0], count: 6)) }
+  top_slots = cut(top_slots_shape, depth: wall + 0.4)
+
+  // Grooves in both sides that the front's ridges click into, and a slot in each to open it again
+  sketch grooves_shape on xz(-23) {
+    one = polygon([[in_x - 0.2, snap_z - 1.3], [in_x + 0.8, snap_z - 0.3], [in_x + 0.8, snap_z + 0.3], [in_x - 0.2, snap_z + 1.3]])
+    both_sides = one + mirror(one, across: y)
+  }
+  grooves = cut(grooves_shape, depth: 42)
+  check min_wall >= 0.8
+  frame print_bed = place(body.bottom, at: [0, 45])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  let foot_t = 5
+  frame stand = place(origin: [0, -foot_t * cos(lean), deep - foot_t * sin(lean)], z: [0, cos(lean), sin(lean)], x: [1, 0, 0])
+}

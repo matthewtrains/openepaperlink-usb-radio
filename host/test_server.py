@@ -365,6 +365,9 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.store.config |= {"timezone": "UTC0", "screen_from": "22:00", "screen_to": "07:00"}
         self.assertEqual((await self.post("save_apcfg", screen_clock="2"))[0], 400)
         drawn = screen.Screen(self.store)
+        self.assertEqual(self.server.config()["screen_clock"], 1)  # unless someone chooses the other
+        self.assertEqual(drawn._time(at("17:04")), "5:04 PM")
+        self.assertEqual((await self.post("save_apcfg", screen_clock="0"))[0], 200)
         self.assertEqual(drawn._time(at("17:04")), "17:04")
         self.assertEqual((await self.post("save_apcfg", screen_clock="1"))[0], 200)
         for given, wanted in (("00:00", "12:00 AM"), ("09:05", "9:05 AM"), ("12:00", "12:00 PM"), ("17:04", "5:04 PM"), ("23:59", "11:59 PM")):

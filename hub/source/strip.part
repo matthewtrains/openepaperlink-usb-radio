@@ -1,0 +1,28 @@
+partdown 2
+part "Light strip" {
+  use b = part("back.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 3 g
+  color "#23272b"
+  bought
+  designation "WS2812B stick, 8 LEDs, about 54 x 10 mm"
+  // rough: usual size of such a stick. Its holes and small parts are left out
+  param stick_x: length = 54 in 50..56 "Length"
+  param stick_y: length = 10.2 in 9..11 "Width"
+  let cx = b.strip_x
+  let cy = 11.5
+  let pocket_x = stick_x + 1.2
+  let pocket_y = 10.6
+  let slot_x = 52
+  let slot_y = 4.6
+  // The cover's flange and side walls lie between the front and the stick
+  let cover_t = 4.4
+  let front_z = b.deep - b.wall - cover_t
+  let back_z = front_z - 1.6
+  sketch board_plan on xy(back_z) { board = rect(stick_x, stick_y, center: [cx, cy]) }
+  board = extrude(board_plan, 1.6)
+  sketch leds_plan on xy(front_z) { leds = repeat(rect(5, 5), at: row(from: [cx - 23.1, cy], to: [cx + 23.1, cy], count: 8)) }
+  leds = extrude(leds_plan, 1.6)
+  color leds "#f4f1e6"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

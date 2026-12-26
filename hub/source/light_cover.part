@@ -1,0 +1,23 @@
+partdown 2
+part "Light cover" {
+  use b = part("back.part")
+  use l = part("strip.part")
+  // White on purpose: it spreads the light of the eight LEDs
+  material "PLA"
+  color "#ffffff"
+  made by print(walls: 2, infill: 100)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  let in_z = b.deep - b.wall
+  sketch nose_plan on xy(b.deep - 0.3) { nose = rect(l.slot_x - 0.3, l.slot_y - 0.3, center: [l.cx, l.cy], corner: 1.35) }
+  nose = extrude(nose_plan, b.wall, down: true)
+  sketch flange_plan on xy(in_z) { flange = rect(l.pocket_x - 0.4, l.pocket_y - 0.4, center: [l.cx, l.cy]) }
+  flange = extrude(flange_plan, l.cover_t, down: true)
+  // Room for the LEDs behind it
+  sketch room_plan on flange.bottom { room = rect(l.pocket_x + 2, 7.6, center: [l.cx, -l.cy]) }
+  room = cut(room_plan, depth: l.cover_t - 0.9)
+  sketch thin_plan on room.floor { thin = rect(l.slot_x - 2, 2.8, center: [l.cx, -l.cy], corner: 1) }
+  thin = cut(thin_plan, depth: 1.8)
+  // Lies on its rims to print, so that it needs no supports
+  frame print_bed = place(flange.bottom, at: [l.cx, -l.cy])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,34 @@
+partdown 2
+part "Antenna mast" {
+  use b = part("back.part")
+  material "PLA"
+  color "#d97745"
+  made by print(walls: 3, infill: 25)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param bore_d: length = 4.4 in 3..6 "Channel for the wire"
+  param wire: length = 82 in 60..100 "Antenna wire length"
+  let h = b.height
+  let x = b.radio_x
+  let under = b.in_top - b.boss
+  let ear = 2
+  let foot = under - 0.2 - ear
+  let tip = foot + wire + 4
+  // Two ears that turn behind the wall
+  sketch ears_plan on xz(-foot) { ears = rect(12.8, 3.2, center: [x, b.mast_z]) & circle(d: 12.8, center: [x, b.mast_z]) }
+  ears = extrude(ears_plan, ear, down: true)
+  // Neck, a cone that sits in the case, and a slim mast with a rounded tip
+  sketch profile on xy(b.mast_z) {
+    half = path([x, foot], line([x + 4.25, foot]), line([x + 4.25, h - 2.4]), line([x + 6.65, h]), line([x + 6.65, h + 1.5]), line([x + 5, h + 5]), line([x + 3.9, tip - 3.9]), arc([x, tip], center: [x, tip - 3.9], way: ccw))
+  }
+  mast = revolve(profile, axis: y, at: x)
+  sketch channel_plan on xy(b.mast_z) {
+    half = polygon([[x, foot - 1], [x + 3, foot - 1], [x + 3, foot], [x + bore_d / 2, foot + 3], [x + bore_d / 2, tip - 4.2], [x, tip - 2]])
+  }
+  channel = cut(channel_plan, axis: y, at: x)
+  // Flats to turn it with, which also show when the ears are across
+  sketch grip_plan on xz(-h - 1.5) { grip = rect(20, 20, center: [x, b.mast_z]) - rect(20, 10.6, center: [x, b.mast_z]) }
+  grip = cut(grip_plan, depth: 4)
+  frame print_bed = place(origin: [x, foot, b.mast_z], z: [0, -1, 0], x: [1, 0, 0])
+  frame turn_at = place(origin: [x, h, b.mast_z], z: [0, 1, 0], x: [1, 0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

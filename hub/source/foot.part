@@ -1,0 +1,18 @@
+partdown 2
+part "Foot" {
+  use b = part("back.part")
+  material "PETG"
+  color "#4b5259"
+  made by print(walls: 3, infill: 30)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  param reach: length = 76 in 60..100 "Length, front to back"
+  // Drawn on the case's sloped underside: y toward the front, z down
+  let c = cos(b.lean)
+  frame under = place(origin: [0, 0, b.deep], z: [0, -c, -sin(b.lean)], x: [1, 0, 0])
+  sketch plan on under { outline = rect(104, reach, center: [0, -4 - reach / 2], corner: 9) }
+  plate = extrude(plan, b.foot_t)
+  edge = chamfer(edges(plate.start, plate.sides), 1.5)
+  screws = hole(plate.end, at: [[b.foot_x, b.s * (b.deep - b.foot_z), b.foot_z], [-b.foot_x, b.s * (b.deep - b.foot_z), b.foot_z]], d: 3.4, counterbore_d: 6.8, counterbore_depth: 2.8)
+  frame print_bed = place(plate.end, at: [0, 0, 0])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

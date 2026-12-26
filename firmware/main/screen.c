@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hub.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "oepl-radio-v2.h"
@@ -30,6 +31,7 @@ _Static_assert(PIN_OK(CONFIG_SCREEN_SDA_GPIO) && PIN_OK(CONFIG_SCREEN_SCL_GPIO) 
 
 #define STEP_MS 200
 #define SEARCH_MS 10000          // looks for a screen this often while there is none
+#define HUB_SEARCH_MS 5000       // the hub's touchscreen, every time in this long, and then as often as a small one
 #define LOST_MS 15000            // a restart of the server takes less, and is not worth an alarm
 #define SHIFT_MS (5 * 60000UL)   // moves the picture by a pixel, against burn-in
 #define LOCAL_CONTRAST 0x40
@@ -185,6 +187,13 @@ static void drawStarting(void) {
     text(cx, cy + 16, true, "Starting");
 }
 
+static void drawLocal(bool lost, uint32_t lostMs) {
+    memset(canvas, 0, sizeof(canvas));
+    if (gSubGigWiring != WIRING_OK) drawAlarm("RADIO", "ERROR", "No answer", "Check the", "wires");
+    else if (lost) drawNoServer(lostMs);
+    else drawStarting();
+}
+
 // --- the screen itself -----------------------------------------------------------------------------
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev;
@@ -251,6 +260,9 @@ static void saveRotation(uint8_t r) {
 static void screenTask(void *arg) {
     static uint8_t want[SCREEN_BYTES], onGlass[SCREEN_BYTES];
     uint32_t searched = 0;
+#ifdef HAVE_HUB
+    uint32_t hubSearched = 0;
+#endif
     uint8_t saved = rotation;
     int contrast = -1, power = -1;
     bool first = true, whole = true;
@@ -284,11 +296,19 @@ static void screenTask(void *arg) {
         }
         bool on = flags & V2_SCREEN_ON;
         const bool lost = !link && since > LOST_MS;
+#ifdef HAVE_HUB
+        if (hubPresent()) {
+            const bool alone = gSubGigWiring != WIRING_OK || lost || !hubHasPicture();
+            if (alone) {
+                rotation = V2_SCREEN_HORIZONTAL;
+                drawLocal(lost, since);
+            }
+            hubLocal(alone ? canvas : NULL);
+            rotation = saved;
+        }
+#endif
         if (gSubGigWiring != WIRING_OK || lost || !have) {
-            memset(canvas, 0, sizeof(canvas));
-            if (gSubGigWiring != WIRING_OK) drawAlarm("RADIO", "ERROR", "No answer", "Check the", "wires");
-            else if (lost) drawNoServer(since);
-            else drawStarting();
+            drawLocal(lost, since);
             light = now - linkChangedMs > DIM_AFTER_MS ? 1 : LOCAL_CONTRAST;
             if (have && showContrast < light) light = showContrast;  // not brighter than chosen for the night
         }
@@ -299,6 +319,14 @@ static void screenTask(void *arg) {
         taskEXIT_CRITICAL(&lock);
 
         if (!bus) continue;
+#ifdef HAVE_HUB
+        // It starts later than this program, so it gets a few seconds
+        if (!hubPresent() && (now < HUB_SEARCH_MS || now - hubSearched >= SEARCH_MS)) {
+            hubSearched = now;
+            hubSearch(bus);
+        }
+        if (hubPresent() && !present) continue;
+#endif
         if (!present) {
             if (!first && now - searched < SEARCH_MS) continue;
             first = false;
@@ -348,6 +376,9 @@ void screenInit(void) {
         nvs_close(h);
     }
     showFlags = V2_SCREEN_ON | rotation;
+#ifdef HAVE_HUB
+    hubInit();
+#endif
     linkChangedMs = getMillis();
     // searching for a screen that is not there is no error
     esp_log_level_set("i2c.master", ESP_LOG_NONE);

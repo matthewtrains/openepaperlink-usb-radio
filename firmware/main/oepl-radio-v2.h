@@ -64,6 +64,12 @@ enum v2Type {  // values for v2Header.type
     V2_SCREEN_DATA = 0x20,
     V2_SCREEN_SHOW = 0x21,
     V2_SCREEN_READ = 0x22,
+    // only the USB radio, see V2_CAP_HUB
+    V2_HUB_INFO = 0x24,
+    V2_HUB_DATA = 0x25,
+    V2_HUB_DRAW = 0x26,
+    V2_HUB_SET = 0x27,
+    V2_HUB_BEEP = 0x28,
     // only the USB radio, see V2_CAP_BLE
     V2_BLE_SCAN = 0x30,
     V2_BLE_CONNECT = 0x31,
@@ -83,6 +89,7 @@ enum v2Type {  // values for v2Header.type
     V2_XFER_TIMEOUT = 0x44,
     V2_TAG_RETURN_DATA = 0x45,
     V2_LOG = 0x46,
+    V2_HUB_TOUCH = 0x48,
     V2_BLE_ADV = 0x50,
     V2_BLE_STATE = 0x51,
     V2_BLE_NOTIFY = 0x52,
@@ -117,6 +124,7 @@ enum v2NakCode {  // values for v2Nak.code
 #define V2_CAP_24GHZ (1 << 8)       // only the USB radio: it answers tags on 802.15.4
 #define V2_CAP_BLE (1 << 9)         // BLE_*
 #define V2_CAP_UPDATE (1 << 10)     // FW_*: new firmware over the cable
+#define V2_CAP_HUB (1 << 11)        // HUB_*. Set with or without the touchscreen connected
 
 #define V2_RADIO_24GHZ 0
 #define V2_RADIO_SUBGHZ 1
@@ -236,6 +244,63 @@ struct v2ScreenInfo {
 #define V2_SCREEN_READ_LEN 32
 struct v2ScreenRead {
     uint16_t offset;
+} __attribute__((packed));
+
+// The color touchscreen of the hub (hub.c): 480 x 320 pixels of 2 bytes, RGB565, the high byte first. The
+// computer packs an area with zlib, sends it in parts with HUB_DATA and draws it with HUB_DRAW. While the area
+// before is still being drawn, HUB_DRAW is answered with NAK BUSY: ask again, what HUB_DATA brought stays.
+#define V2_HUB_WIDTH 480
+#define V2_HUB_HEIGHT 320
+#define V2_HUB_BAND_BYTES (V2_HUB_WIDTH * 16 * 2)  // the largest area, unpacked
+#define V2_HUB_PACKED_MAX 8192
+
+#define V2_HUB_NO_LUX 0xFFFF
+#define V2_HUB_NO_TEMPERATURE INT16_MIN
+
+// Answered with ACK and this
+struct v2HubInfo {
+    uint8_t present;      // the touchscreen answers
+    uint8_t epoch;        // a new number means that the screen has lost what the computer drew
+    uint16_t lux;         // V2_HUB_NO_LUX without a sensor
+    int16_t temperature;  // in 0.01 degrees Celsius; V2_HUB_NO_TEMPERATURE without a sensor
+    uint8_t humidity;     // in percent
+    uint8_t bad;          // areas that could not be unpacked, and
+    uint8_t areas;        // all of them, both since the start and starting over at 0
+    uint16_t crc;         // CRC-16 of the last area, unpacked. For tests
+} __attribute__((packed));
+
+struct v2HubData {
+    uint16_t offset;
+    uint8_t bytes[];  // 1..V2_CHUNK_MAX
+} __attribute__((packed));
+
+struct v2HubDraw {
+    uint16_t x, y, w, h;
+    uint16_t packed;  // bytes that came with HUB_DATA
+} __attribute__((packed));
+
+#define V2_HUB_FLIP 0x01   // upside down
+#define V2_HUB_PULSE 0x02  // the light bar gets brighter and darker
+
+struct v2HubSet {
+    uint8_t flags;
+    uint8_t backlight;         // 0 = off; touches are still reported
+    uint8_t red, green, blue;  // of the light bar
+} __attribute__((packed));
+
+// HUB_BEEP carries 0..V2_HUB_NOTES of these. New ones end those before
+#define V2_HUB_NOTES 16
+struct v2HubNote {
+    uint16_t hz;  // 0 = a pause
+    uint16_t ms;
+} __attribute__((packed));
+
+// Event
+#define V2_HUB_UP 0
+#define V2_HUB_DOWN 1
+struct v2HubTouch {
+    uint8_t kind;
+    uint16_t x, y;
 } __attribute__((packed));
 
 // Bluetooth: the radio only carries bytes, the computer knows the tags. One connection at a time; the

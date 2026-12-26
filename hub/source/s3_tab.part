@@ -1,0 +1,13 @@
+partdown 2
+part "S3 holding tab" {
+  use b = part("back.part")
+  material "PETG"
+  color "#d97745"
+  made by print(walls: 3, infill: 100)
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  sketch plan on xy(b.back_z) { outline = rect(17, 12, center: [b.s3_end + 0.4, b.s3_y], corner: 2) }
+  tab = extrude(plan, 2)
+  screw = hole(tab.top, at: [b.s3_end + 4.7, b.s3_y], d: 3.4)
+  frame print_bed = place(tab.bottom, at: [b.s3_end, -b.s3_y])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

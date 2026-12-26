@@ -1,0 +1,37 @@
+partdown 2
+assembly "Desktop hub with touchscreen" {
+  use back = part("back.part")
+  use s3 = part("s3.part")
+  use radio = part("radio.part")
+  use s3_tab = part("s3_tab.part")
+  use radio_tab = part("radio_tab.part")
+  use foot = part("foot.part")
+  use mast = part("mast.part")
+  use front = part("front.part")
+  use front_accent = part("front_accent.part")
+  use screen = part("screen.part")
+  use strip = part("strip.part")
+  use light_cover = part("light_cover.part")
+  use sensors = part("sensors.part")
+  use plugs = part("plugs.part")
+  use screen_test = part("screen_test.part")
+  // It stands on its sloped underside, leaning back
+  joint stands = fixed(world, back.stand, same_way: true)
+  // Without it, a tap near the top of the screen could tip the case backward
+  joint foot_on = fixed(back.o, foot.o, same_way: true)
+  joint s3_in = fixed(back.o, s3.o, same_way: true)
+  joint radio_in = fixed(back.o, radio.o, same_way: true)
+  joint s3_tab_on = fixed(back.o, s3_tab.o, same_way: true)
+  joint radio_tab_on = fixed(back.o, radio_tab.o, same_way: true)
+  // Pushed in with its ears upright, then turned a quarter
+  joint mast_in = fixed(back.o, mast.o, same_way: true)
+  joint front_off = prismatic(back.o, front.o, same_way: true, limit: 0..90, at: 0)
+  joint accent_in = fixed(front.o, front_accent.o, same_way: true)
+  joint screen_in = fixed(front.o, screen.o, same_way: true)
+  joint strip_in = fixed(front.o, strip.o, same_way: true)
+  joint cover_in = fixed(front.o, light_cover.o, same_way: true)
+  joint sensors_in = fixed(back.o, sensors.o, same_way: true)
+  joint plugs_on = fixed(back.o, plugs.o, same_way: true)
+  joint test_beside = fixed(back.o, screen_test.o, same_way: true, offset_a: place(origin: [0, -110, 0], z: [0, 0, 1], x: [1, 0, 0]))
+  check no_collisions(sweep: [])
+}

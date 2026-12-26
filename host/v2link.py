@@ -5,15 +5,18 @@ from __future__ import annotations
 import collections
 import struct
 import time
+import zlib
 from dataclasses import dataclass
 
 HELLO, HEARTBEAT, SET_CONFIG, SET_PENDING, CANCEL_PENDING, DATA_CHUNK = 1, 2, 3, 4, 5, 6
 GET_STATS, ALLOW_CLEAR, ALLOW_ADD = 8, 9, 10
 SCREEN_DATA, SCREEN_SHOW, SCREEN_READ = 0x20, 0x21, 0x22
+HUB_INFO, HUB_DATA, HUB_DRAW, HUB_SET, HUB_BEEP = 0x24, 0x25, 0x26, 0x27, 0x28
 BLE_SCAN, BLE_CONNECT, BLE_WRITE, BLE_DISCONNECT = 0x30, 0x31, 0x32, 0x33
 FW_INFO, FW_BEGIN, FW_DATA, FW_END, FW_KEEP = 0x38, 0x39, 0x3A, 0x3B, 0x3C
 CHECKIN, DATA_NEEDED, BLOCK_SERVED, XFER_COMPLETE, XFER_TIMEOUT = 0x40, 0x41, 0x42, 0x43, 0x44
 TAG_RETURN_DATA = 0x45
+HUB_TOUCH = 0x48
 BLE_ADV, BLE_STATE, BLE_NOTIFY, BLE_WRITTEN = 0x50, 0x51, 0x52, 0x53
 ACK, NAK, HELLO_REPLY, STATUS = 0x7E, 0x7F, 0x81, 0x82
 FLAG_RESPONSE, FLAG_RETRANSMIT = 1, 2
@@ -22,7 +25,10 @@ CAP_SCREEN = 1 << 7
 CAP_24GHZ = 1 << 8
 CAP_BLE = 1 << 9
 CAP_UPDATE = 1 << 10
+CAP_HUB = 1 << 11
 SCREEN_ON = 1 << 2
+HUB_FLIP, HUB_PULSE = 1, 2
+HUB_BAND, HUB_PACKED_MAX = 480 * 16, 8192  # pixels in one area at most, and bytes once it is packed
 NAK_NAMES = {1: "unknown type", 2: "bad length", 3: "invalid parameter", 4: "no free slot",
              5: "no cache space", 6: "busy"}
 BLOCK_SIZE = 4096
@@ -46,6 +52,10 @@ class LinkError(Exception):
 
 class Refused(LinkError):
     """The radio answered, but refused the request. The connection is fine."""
+
+
+class Busy(Refused):
+    """It may take the same request a moment later."""
 
 
 def crc16(data: bytes) -> int:
@@ -117,6 +127,25 @@ def parse_mac(text: str) -> bytes:
 
 def format_mac(mac: bytes) -> str:
     return mac[::-1].hex().upper()
+
+
+@dataclass
+class HubInfo:
+    present: bool
+    epoch: int
+    lux: int | None
+    temperature: float | None
+    humidity: int | None
+    bad: int
+    areas: int
+    crc: int
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "HubInfo":
+        present, epoch, lux, temperature, humidity, bad, areas, crc = struct.unpack("<BBHhBBBH", payload[:11])
+        warm = temperature != -0x8000
+        return cls(bool(present), epoch, None if lux == 0xFFFF else lux, temperature / 100 if warm else None,
+                   humidity if warm else None, bad, areas, crc)
 
 
 @dataclass
@@ -250,7 +279,7 @@ class Radio:
         for kind, reply in replies:
             if kind == NAK:
                 code = reply[0] if reply else 0
-                raise Refused(f"the radio refused a request: {NAK_NAMES.get(code, code)}")
+                raise (Busy if code == 6 else Refused)(f"the radio refused a request: {NAK_NAMES.get(code, code)}")
         return replies
 
     def poll(self) -> tuple[int, bytes] | None:
@@ -303,6 +332,40 @@ class Radio:
         for i in range(0, len(rows), CHUNK_WINDOW):
             self._window([(SCREEN_DATA, struct.pack("<H", r) + picture[r:r + 128]) for r in rows[i:i + CHUNK_WINDOW]])
         self.request(SCREEN_SHOW, bytes([flags, contrast]))
+
+    def hub_info(self) -> HubInfo:
+        return HubInfo.parse(self.request(HUB_INFO)[1])
+
+    def hub_draw(self, x: int, y: int, w: int, h: int, pixels: bytes) -> None:
+        """An area of the color screen: at most HUB_BAND pixels of 2 bytes, the high one first."""
+        packed = zlib.compress(pixels, 6)
+        if len(packed) > HUB_PACKED_MAX:  # colorful: in two halves
+            if h > 1:
+                parts = (x, y, w, h // 2, pixels[:w * (h // 2) * 2]), (x, y + h // 2, w, h - h // 2, pixels[w * (h // 2) * 2:])
+            else:
+                parts = (x, y, w // 2, 1, pixels[:w // 2 * 2]), (x + w // 2, y, w - w // 2, 1, pixels[w // 2 * 2:])
+            for part in parts:
+                self.hub_draw(*part)
+            return
+        chunks = [(HUB_DATA, struct.pack("<H", i) + packed[i:i + CHUNK_MAX]) for i in range(0, len(packed), CHUNK_MAX)]
+        for i in range(0, len(chunks), CHUNK_WINDOW):
+            self._window(chunks[i:i + CHUNK_WINDOW])
+        end = time.monotonic() + 1
+        while True:
+            try:
+                self.request(HUB_DRAW, struct.pack("<HHHHH", x, y, w, h, len(packed)))
+                return
+            except Busy:  # still drawing the one before, which takes a few milliseconds
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.002)
+
+    def hub_set(self, flags: int, backlight: int, color: tuple[int, int, int]) -> None:
+        self.request(HUB_SET, bytes([flags, backlight, *color]))
+
+    def hub_beep(self, notes: list[tuple[int, int]]) -> None:
+        """(Hz, ms) each, at most 16; 0 Hz is a pause."""
+        self.request(HUB_BEEP, b"".join(struct.pack("<HH", *note) for note in notes))
 
     def allow_only(self, macs: list[bytes]) -> None:
         self.request(ALLOW_CLEAR)

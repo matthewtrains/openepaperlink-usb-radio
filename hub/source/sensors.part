@@ -1,0 +1,29 @@
+partdown 2
+part "Light and temperature sensor, buzzer" {
+  use b = part("back.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 5 g
+  color "#5b3f8f"
+  bought
+  designation "GY-302 (BH1750), SHT40 board, 20 mm piezo disc"
+  // rough: usual sizes of such boards. They are stuck on with foam tape, so nothing depends on them
+  let in_z = b.deep - b.wall
+  sketch light_plan on xy(in_z - 2.4) { light = rect(18.5, 14, center: [b.side_x, 61.4]) }
+  light = extrude(light_plan, 1.4)
+  sketch light_strip_plan on xy(in_z - 2.3) { strip = rect(12.7, 2.5, center: [b.side_x, 56.4]) }
+  light_strip = extrude(light_strip_plan, b.pins_h + 0.1, down: true)
+  sketch chip_plan on xy(in_z - 1.1) { chip = rect(3, 1.6, center: [b.side_x, 62]) }
+  chip = extrude(chip_plan, 0.9)
+  // On the fin, which begins at x = 40.6
+  sketch temp_plan on yz(43.4) { temp = rect(13, 10, center: [25.5, 21]) }
+  temp = extrude(temp_plan, 1.4)
+  sketch temp_strip_plan on yz(44.7) { strip = rect(10.2, 2.5, center: [25.5, 17.5]) }
+  temp_strip = extrude(temp_strip_plan, b.pins_h + 0.1)
+  sketch disc_plan on xy(in_z - 1.3) { disc = circle(d: 20, center: [b.side_x, 40]) }
+  disc = extrude(disc_plan, 0.3)
+  color disc "#d9b54a"
+  color light_strip "#1d1f22"
+  color temp_strip "#1d1f22"
+  color chip "#111111"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

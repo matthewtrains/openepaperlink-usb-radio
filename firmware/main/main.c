@@ -26,6 +26,7 @@
 #include "ble.h"
 #include "SubGigRadio.h"
 #include "screen.h"
+#include "hub.h"
 
 
 static const char *TAG = "MAIN";
@@ -313,6 +314,9 @@ static uint16_t radioCaps() {
     uint16_t caps = V2_CAP_FRAMING | V2_CAP_BLOCK_CACHE | V2_CAP_TAG_RETURN_DATA | V2_CAP_ALLOW_LIST | V2_CAP_UPDATE | V2_CAP_BLE | V2_CAP_SCREEN;
 #ifdef CONFIG_OEPL_24GHZ_SUPPORT
     caps |= V2_CAP_24GHZ;
+#endif
+#ifdef HAVE_HUB
+    caps |= V2_CAP_HUB;
 #endif
 #ifdef CONFIG_OEPL_SUBGIG_SUPPORT
     if (curSubGhzChannel != NO_SUBGHZ_CHANNEL) caps |= V2_CAP_SUBGHZ;
@@ -618,6 +622,9 @@ void v2HandleRequest(uint8_t type, const uint8_t *payload, size_t len, struct v2
         default:
             if (updateRequest(type, payload, len, reply)) break;
             if (bleRequest(type, payload, len, reply)) break;
+#ifdef HAVE_HUB
+            if (hubRequest(type, payload, len, reply)) break;
+#endif
             nak(reply, V2_NAK_UNKNOWN_TYPE);
             break;
     }
@@ -1075,6 +1082,9 @@ void app_main(void) {
 
             blePoll(v2Active());
             screenLink(v2Active());
+#ifdef HAVE_HUB
+            hubPoll();
+#endif
             updatePoll();
 
             if (blockStartTimer) {

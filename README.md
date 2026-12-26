@@ -252,6 +252,9 @@ unplugged, then close the case. `case-screen/source/` has the CAD source.
 
 **For an ESP32-C6 Super Mini, with a screen:** in its own folder, with instructions: [case-c6](case-c6/README.md). Not printed yet.
 
+**A desktop hub with a color touchscreen**, for the ESP32-S3: in its own folder, with parts, wiring, case and pictures:
+**[hub](hub/README.md)**. Nobody has built one yet.
+
 **The compact one** is only a design so far: not printed, and its files are not in this repository yet.
 
 ## Building the firmware
@@ -262,7 +265,7 @@ a board. `-Link c6` makes the untested ESP32-C6 one.
 ## Tests
 
 In `host/`: `python -m unittest test_host` (protocol), `test_server` (the server with simulated tags and the
-Home Assistant integration's library; needs `aiohttp` and `py-oepl`), `test_second_radio` (simulated 2.4 GHz and
+Home Assistant integration's library; needs `aiohttp` and `py-oepl`), `test_hub` (the touchscreen hub, simulated), `test_second_radio` (simulated 2.4 GHz and
 Bluetooth tags, and updates of the radio), `test_update_qemu` and `test_firmware_qemu` (the compiled
 firmware in Espressif's emulator).
 
@@ -283,6 +286,7 @@ under the same license, and **not for commercial use**. These parts have their o
 | `firmware/main/cc1101_radio.c` and `.h` (changed) | panStamp, Tyler Sommer | [LGPL 3.0](licenses/LGPL-3.0.txt) or later, with the [GPL](licenses/GPL-3.0.txt) it refers to |
 | `host/www/g5decoder.js` (unchanged) | BitBank Software, Inc. | [Business Source License 1.1](licenses/Group5-BSL-1.1.txt): no commercial products or services. [Apache 2.0](licenses/Apache-2.0.txt) from 2028-10-01 |
 | `flasher/`, [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2 (unchanged) | ESPHome | [Apache 2.0](flasher/LICENSE) |
+| `host/www/fonts/Signika-SemiBold.ttf` (unchanged) | The Signika Project Authors | [SIL Open Font License 1.1](host/www/fonts/OFL.txt) |
 | ESP-IDF, compiled into `firmware-bin/` | Espressif Systems and others | [Apache 2.0](licenses/Apache-2.0.txt) and others, [listed by Espressif](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/COPYRIGHT.html) |
 
 The files in `firmware-bin/` can be rebuilt from `firmware/` with `scripts/build.ps1`.

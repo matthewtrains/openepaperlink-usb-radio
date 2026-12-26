@@ -1,0 +1,25 @@
+partdown 2
+part "Dupont plugs" {
+  use b = part("back.part")
+  use t = part("screen.part")
+  material "Nylon" (density: 0.0011 g/mm3)
+  mass 12 g
+  color "#2b2f34"
+  bought
+  designation ""
+  // The plastic ends of the wires, pushed on all pins, used or not: a bit more than there will be
+  let cx = b.x0 + b.play / 2 + b.s3_l / 2
+  let plug = formula(is: rect(2.5, 2.5) - rect(1, 1))
+  let sz = b.back_z + b.pins_h
+  sketch s3_plan on xy(sz) { plugs = repeat(plug(), at: row(from: [cx - 26.67, b.s3_y + 12.7], to: [cx + 26.67, b.s3_y + 12.7], count: 22)) + repeat(plug(), at: row(from: [cx - 26.67, b.s3_y - 12.7], to: [cx + 26.67, b.s3_y - 12.7], count: 22)) }
+  s3_plugs = extrude(s3_plan, b.plug_h)
+  sketch radio_plan on xy(b.radio_rail + b.pcb + b.pins_h) { plugs = repeat(plug(), at: grid(center: [b.radio_x, b.radio_low + b.play / 2 + 3.85], count: [4, 2], step: [2.54, 2.54])) }
+  radio_plugs = extrude(radio_plan, b.plug_h)
+  sketch screen_plan on xy(t.front_z - t.pcb_t - b.pins_h) { plugs = repeat(plug(), at: t.pins_at) }
+  screen_plugs = extrude(screen_plan, b.plug_h, down: true)
+  sketch light_plan on xy(b.deep - b.wall - 2.4 - b.pins_h) { plugs = repeat(plug(), at: row(from: [b.side_x - 5.08, 56.4], to: [b.side_x + 5.08, 56.4], count: 5)) }
+  light_plugs = extrude(light_plan, b.plug_h, down: true)
+  sketch temp_plan on yz(44.8 + b.pins_h) { plugs = repeat(plug(), at: row(from: [25.5 - 3.81, 17.5], to: [25.5 + 3.81, 17.5], count: 4)) }
+  temp_plugs = extrude(temp_plan, b.plug_h)
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

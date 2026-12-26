@@ -1,0 +1,13 @@
+partdown 2
+part "Front accents" {
+  use b = part("back.part")
+  material "PLA"
+  color "#d97745"
+  made by print(walls: 3, infill: 15, multicolor: true, piece: "front")
+  or made by print(process: "SLS", walls: 3), material "PA12"
+  // Lettering in a second color, in the first three layers of the front
+  sketch marks on xy(b.deep) { marks = text("OEPL", height: 4.6, font: bold, at: [b.side_x, 19.6], align: center) + rect(15, 1.2, center: [b.side_x, 16.4]) }
+  marks_body = extrude(marks, 0.6, down: true)
+  frame print_bed = place(marks_body.top, at: [0, 39])
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

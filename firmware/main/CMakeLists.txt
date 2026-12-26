@@ -6,6 +6,7 @@ if(IDF_TARGET STREQUAL "esp32c6")  # 2.4 GHz tags too
     list(APPEND srcs "radio24.c")
     list(APPEND requires ieee802154)
 else()
-    list(APPEND srcs "radio.c")
+    list(APPEND srcs "radio.c" "hub.c")
+    list(APPEND requires esp_driver_ledc esp_driver_rmt esp_rom)
 endif()
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS "." PRIV_REQUIRES ${requires})

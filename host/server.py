@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 import history
+import hub
 import oepl_usb
 import screen
 import tagimage
@@ -39,7 +40,7 @@ CONFIG = {"channel": 0, "subghzchannel": 0, "subghzspeed": 0, "alias": "OpenEPap
           "language": 0, "maxsleep": 10, "stopsleep": 0, "preview": 1, "nightlyreboot": 0, "lock": 0,
           "sleeptime1": 0, "sleeptime2": 0, "ble": 0, "discovery": 0, "showtimestamp": 0, "wifipower": 0,
           "repo": "OpenEPaperLink/OpenEPaperLink", "env": "usb-radio", "timezone": "UTC0",
-          "lowbatt": 2400} | screen.DEFAULTS
+          "lowbatt": 2400} | screen.DEFAULTS | hub.DEFAULTS
 SETTABLE = {"language": int, "preview": int, "showtimestamp": int, "timezone": str, "repo": str, "lowbatt": int}
 UPDATE_CHECK_S = 24 * 3600
 CHANNELS_24 = (11, 15, 20, 25, 26)  # those that the tags look for; 27 is one too, but the C6 cannot use it
@@ -101,6 +102,8 @@ class Server:
         self.events = collections.deque(maxlen=300)
         self.checkins = collections.deque(maxlen=300)
         self.known = {tag["mac"]: tag for tag in store.records()}
+        for r in self.radios():
+            r.hub.events = lambda: self.events
         now = time.time()
         self.quiet = {m for m, t in self.known.items() if t["lastseen"] and now - t["lastseen"] > QUIET_S}
 
@@ -262,6 +265,14 @@ class Server:
         found = [r.screen.found for r in (self.radio, self.second) if r and r.screen.found]
         return "yes" if "yes" in found else found[0] if found else ""
 
+    def hub_info(self) -> dict:
+        """The hub's touchscreen and sensors, such as for a REST sensor in Home Assistant."""
+        found = next((r.hub for r in self.radios() if r.hub.found == "yes"), None)
+        if not found:
+            return {"found": False, "temperature": None, "humidity": None, "lux": None}
+        warm = found.temperature
+        return {"found": True, "temperature": None if warm is None else round(warm, 1), "humidity": found.humidity, "lux": found.lux}
+
     def config(self) -> dict:
         channel = self.radio.channel if self.radio else self.store.config.get("subghzchannel", 0)
         more = {"ble": self.store.config.get("ble", 0)} if self.radio else {}
@@ -282,7 +293,7 @@ class Server:
             "channel": 0, "radio_tx": state.get("tx", 0), "radio_rx": state.get("rx", 0), "heapsize": 0, "fssize": 0,
             "resetreason": "", "crashed": False, "currtime": int(time.time()), "has_sws_flasher": 0,
             "hasC6": 0, "hasH2": 0, "hasTslr": 0, "hasFlasher": 0,
-            "screen": self.screen_found(),
+            "screen": self.screen_found(), "hub": self.hub_info(),
             # untested on real tags; the page shows its settings once there has been one
             "radio2": {"found": second["reconnects"] >= 0, "connected": second["connected"], "error": second["error"],
                        "subghz": bool(self.second and self.second.caps & v2.CAP_SUBGHZ)},
@@ -369,6 +380,7 @@ class Server:
         if self.radio and "ble" in form:
             values["ble"] = int(str(form["ble"]) == "1")
         values |= {k: screen.clean_setting(k, str(form[k])) for k in screen.DEFAULTS if k in form}
+        values |= {k: hub.clean_setting(k, str(form[k])) for k in hub.DEFAULTS if k in form}
         if "lock" in form:
             values["lock"] = int(str(form["lock"]))
             if values["lock"] not in FLAGS:

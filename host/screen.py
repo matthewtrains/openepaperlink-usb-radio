@@ -26,7 +26,7 @@ SAME, DIM, DARK = range(3)
 HOLIDAYS = json.loads((pathlib.Path(__file__).with_name("www") / "holidays.json").read_text(encoding="utf-8"))
 DAYS = {(1, 1): "newyear", (2, 14): "valentine", (3, 17): "patrick", (7, 4): "july", (10, 31): "halloween", (12, 25): "christmas"}
 # What the settings page can change; kept with the other settings in config.json
-DEFAULTS = {"screen": 0, "screen_layout": HORIZONTAL, "screen_clock": 0, "screen_light": 1, "screen_night": DIM, "screen_from": "22:00",
+DEFAULTS = {"screen": 0, "screen_layout": HORIZONTAL, "screen_clock": 1, "screen_light": 1, "screen_night": DIM, "screen_from": "22:00",
             "screen_to": "07:00", "screen_checkin": 1, "screen_sending": 1, "screen_waiting": 1,
             "holidays": 1} | {f"holiday_{key}": 1 for key in HOLIDAYS}  # these are for the web page too
 CHOICES = {"screen": 2, "screen_layout": 4, "screen_clock": 2, "screen_light": 3, "screen_night": 3, "screen_checkin": 2,

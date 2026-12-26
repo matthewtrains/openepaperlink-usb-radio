@@ -13,6 +13,7 @@ import time
 import tagimage
 import v2link as v2
 from bletags import BleTags
+from hub import Hub
 from screen import Screen
 from store import ADD_ANY, ADD_NONE, ADD_STARTING, Store
 
@@ -49,6 +50,7 @@ class RadioService(threading.Thread):
         self.offered: dict[str, bytes] = {}  # mac -> version the radio offers now
         self._channel_now = None
         self.screen = Screen(store)
+        self.hub = Hub(store, self.screen)
 
     def set_channel(self, channel: int) -> None:
         self.channel = channel
@@ -82,7 +84,7 @@ class RadioService(threading.Thread):
                 port = self.open_port()
                 self._serve(port)
             except (v2.LinkError, OSError) as err:
-                self.screen.found = ""
+                self.screen.found = self.hub.found = ""
                 self._set(False, f"radio not available: {err}")
                 self._after_loss()
             except Exception:  # a bug must not end the service for good
@@ -112,6 +114,7 @@ class RadioService(threading.Thread):
             raise v2.LinkError(f"the radio module has a wiring problem: {missing or 'not detected'}")
         self.offered = {}
         self.screen.restart()
+        self.hub.restart()
         self.ble.restart()
         radio.request(v2.HEARTBEAT)
         self._channel_now = None
@@ -150,6 +153,7 @@ class RadioService(threading.Thread):
                 ghz24, subghz, _ = self._channel_now
                 self.screen.step(radio, [c for c in (subghz, ghz24) if c],
                                  self.serving + ((tagimage.BLE,) if self._wants_bluetooth() and self.has_bluetooth() else ()))
+                self.hub.step(radio)
                 if time.monotonic() - saved > SAVE_S:
                     self._count(time.monotonic() - saved)
                     saved = time.monotonic()
@@ -285,6 +289,8 @@ class RadioService(threading.Thread):
     def _event(self, radio: v2.Radio, kind: int, payload: bytes) -> None:
         if self.ble.event(kind, payload):
             return
+        if kind == v2.HUB_TOUCH:
+            return self.hub.touch(radio, payload)
         mac = v2.format_mac(payload[:8])
         if kind == v2.CHECKIN:
             full = None

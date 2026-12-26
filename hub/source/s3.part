@@ -1,0 +1,28 @@
+partdown 2
+part "ESP32-S3 board" {
+  use b = part("back.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 12 g
+  color "#3c4650"
+  bought
+  designation "ESP32-S3-N16R8, 44 pins, two USB-C"
+  // rough: stand-in drawn from the seller's photos, upside down as it lies in the case
+  let x1 = b.x0 + b.play / 2
+  let cx = x1 + b.s3_l / 2
+  let y = b.s3_y
+  sketch board_plan on xy(b.face_z) { board = rect(b.s3_l, b.s3_w, center: [cx, y]) }
+  board = extrude(board_plan, b.pcb)
+  sketch module_plan on xy(b.face_z + 0.1) { module = rect(25.5, 18, center: [x1 + b.s3_l - 12.75, y]) }
+  module = extrude(module_plan, 3.2, down: true)
+  sketch usb_plan on xy(b.face_z + 0.1) { usb = rect(7.4, 9, center: [x1 + 2.5, y + b.port_gap / 2], corner: 0.5) + rect(7.4, 9, center: [x1 + 2.5, y - b.port_gap / 2], corner: 0.5) }
+  usb = extrude(usb_plan, 3.3, down: true)
+  sketch strip_plan on xy(b.back_z - 0.1) { strips = rect(55.9, 2.5, center: [cx, y + 12.7]) + rect(55.9, 2.5, center: [cx, y - 12.7]) }
+  strips = extrude(strip_plan, b.pins_h + 0.1)
+  sketch pin_plan on xy(b.rail_z) { pins = repeat(rect(0.64, 0.64), at: row(from: [cx - 26.67, y + 12.7], to: [cx + 26.67, y + 12.7], count: 22)) + repeat(rect(0.64, 0.64), at: row(from: [cx - 26.67, y - 12.7], to: [cx + 26.67, y - 12.7], count: 22)) }
+  pins = extrude(pin_plan, b.tails + b.pcb + b.pins_h + 6)
+  color module "#b9bec4"
+  color usb "#c9cdd2"
+  color strips "#1d1f22"
+  color pins "#d8bb62"
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
